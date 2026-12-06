@@ -53,7 +53,7 @@ crt_atan                                             = 0
 crt_cos                                              = 0
 crt_log                                              = 0
 crt_log10                                            = 0
-crt_pow                                              = 0
+crt_pow                                              = 0x0CF270  # by hand, docs/xdk4928.md
 crt_sin                                              = 0
 crt_sqrt                                             = 0
 crt_tan                                              = 0
@@ -277,7 +277,7 @@ D3D_Streams                 = 0x0EBC78
 DSound_StreamVtable         = 0
 DSound_StreamVtable2        = 0
 XPP_GamepadType             = 0x125694
-XPP_MemoryUnitType          = 0
+XPP_MemoryUnitType          = 0x1255B8  # by hand, docs/xdk4928.md
 
 # argument locations in API order for functions a link time code generated library compiled with another
 # convention: a register (eax ebx ecx edx esi edi ebp) or "stack" for the next stack slot, which the callee pops
