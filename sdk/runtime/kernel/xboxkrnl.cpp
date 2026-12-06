@@ -269,6 +269,11 @@ KERNEL_EXPORT(99, KeDelayExecutionThread, 3) {
         std::this_thread::yield();
         return kSuccess;
     }
+    struct Sleeping {
+        Thread* t;
+        explicit Sleeping(Thread* t) : t(t) { if (t) t->waiting = true; }
+        ~Sleeping() { if (t) t->waiting = false; }
+    } sleeping(t);
     while (now() < deadline) {
         int64_t left = deadline - now();
         std::this_thread::sleep_for(std::chrono::nanoseconds(std::min<int64_t>(left, 2000000)));

@@ -17,6 +17,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -25,6 +26,7 @@
 
 #include "app/app.h"
 #include "core/diag.h"
+#include "core/hitch.h"
 #include "core/log.h"
 #include "gpu/backend.h"
 #include "gpu/simple_dirty.h"
@@ -198,6 +200,7 @@ public:
         Use(front.header);
         uint64_t id = Submit();
         g_perf_capture_ns += Ns(t);
+        hitch::TitlePresent();
         // the title records one frame while the one before it draws, on the GPU too: a GPU bound frame rate then paces
         // the game like a frame rate cap, and the frame times the game measures match the frames shown
         Wait(last_present_, WaitFor::Frame, nullptr);
@@ -476,6 +479,9 @@ private:
         if (id >= cur_->id) id = Submit();
         auto t = Clock::now();
         {
+            static const char* const kinds[] = {"read-back", "resource", "fence", "flush", "copy", "next frame"};
+            hitch::Scope hs(hitch::Kind::TitleWait);
+            hs.Text("%s", why ? why : size_t(kind) < std::size(kinds) ? kinds[size_t(kind)] : "?");
             std::unique_lock lock(m_);
             done_cv_.wait(lock, [&] { return done_.load() >= id; });
         }
@@ -493,6 +499,7 @@ private:
         if (auto set = reinterpret_cast<SetDescription>(
                 reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription"))))
             set(GetCurrentThread(), L"render");
+        hitch::NameThread("render");
         for (;;) {
             Batch* b;
             {
