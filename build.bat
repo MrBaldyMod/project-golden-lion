@@ -1,7 +1,7 @@
 @echo off
 setlocal
 set "GAME_TITLE=Medal of Honor: Frontline"
-set "GAME_XBE=default.xbe"
+set "GAME_XBE=DEFAULT.XBE"
 set "GAME_EXE=MOHF"
 title %GAME_TITLE% - Build
 cd /d "%~dp0"

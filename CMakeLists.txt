@@ -36,4 +36,4 @@ if(NOT GAME_PARTITIONS)
 endif()
 
 # target name = GAME_EXE in build.bat, xbe = GAME_XBE
-add_xbe_image(MOHF default.xbe game.toml ${GAME_PARTITIONS} game)
+add_xbe_image(MOHF DEFAULT.XBE game.toml ${GAME_PARTITIONS} game)
