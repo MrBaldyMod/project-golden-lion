@@ -1613,7 +1613,7 @@ ID3D12Resource* D3D12Backend::BindTexture(const State& s, int stage, DrawTexture
     if (tit != targets_.end() && !d.cube && d.depth == 1 && !fi.compressed) {
         return BindTargetTexture(s, stage, d, tit->second, box, stages);
     }
-    return BindGuestTexture(s, stage, d, fi, stages);
+    return BindGuestTexture(s, stage, d, TextureFormat(d), stages);
 }
 
 D3D12_SAMPLER_DESC StageSampler(const State& s, int i, const DrawTextures& stages, bool clamp, bool fixed,

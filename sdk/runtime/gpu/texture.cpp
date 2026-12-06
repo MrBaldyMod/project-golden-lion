@@ -15,6 +15,57 @@ namespace gpu {
 namespace {
 
 const FormatInfo kUnknown{"unknown", 32, false, false, false, Host::None};
+const FormatInfo kDecodedBlocks{"DXT decoded", 32, false, false, false, Host::BGRA8};
+
+// DXT whose level 0 does not fill whole 4x4 blocks
+bool PartialBlocks(const TextureDesc& d) { return Format(d.format).compressed && ((d.width | d.height) & 3); }
+
+// a 565 colour as B, G, R, A
+void Colour565(uint32_t c, uint8_t* o) {
+    uint32_t r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
+    o[0] = uint8_t((b << 3) | (b >> 2));
+    o[1] = uint8_t((g << 2) | (g >> 4));
+    o[2] = uint8_t((r << 3) | (r >> 2));
+    o[3] = 255;
+}
+
+// one DXT1/3/5 block (format 0x0C, 0x0E, 0x0F) into 16 BGRA texels, row major
+void DecodeBlock(uint32_t format, const uint8_t* b, uint8_t (*out)[4]) {
+    const uint8_t* c = format == 0x0C ? b : b + 8;
+    uint32_t c0 = c[0] | (c[1] << 8), c1 = c[2] | (c[3] << 8);
+    uint8_t pal[4][4];
+    Colour565(c0, pal[0]);
+    Colour565(c1, pal[1]);
+    bool four = c0 > c1 || format != 0x0C;  // DXT3 and DXT5 always use four colours
+    for (int k = 0; k < 3; k++) {
+        if (four) {
+            pal[2][k] = uint8_t((2 * pal[0][k] + pal[1][k] + 1) / 3);
+            pal[3][k] = uint8_t((pal[0][k] + 2 * pal[1][k] + 1) / 3);
+        } else {
+            pal[2][k] = uint8_t((pal[0][k] + pal[1][k]) / 2);
+            pal[3][k] = 0;
+        }
+    }
+    pal[2][3] = 255;
+    pal[3][3] = four ? 255 : 0;  // DXT1's three colour mode: index 3 is transparent black
+    uint32_t idx = c[4] | (c[5] << 8) | (c[6] << 16) | (uint32_t(c[7]) << 24);
+    for (int i = 0; i < 16; i++) std::memcpy(out[i], pal[(idx >> (2 * i)) & 3], 4);
+    if (format == 0x0E) {
+        for (int i = 0; i < 16; i++) out[i][3] = uint8_t(((b[i / 2] >> (4 * (i & 1))) & 15) * 17);
+    } else if (format == 0x0F) {
+        uint32_t a[8] = {b[0], b[1]};
+        if (a[0] > a[1]) {
+            for (int k = 1; k < 7; k++) a[k + 1] = ((7 - k) * a[0] + k * a[1] + 3) / 7;
+        } else {
+            for (int k = 1; k < 5; k++) a[k + 1] = ((5 - k) * a[0] + k * a[1] + 2) / 5;
+            a[6] = 0;
+            a[7] = 255;
+        }
+        uint64_t bits = 0;
+        for (int k = 0; k < 6; k++) bits |= uint64_t(b[2 + k]) << (8 * k);
+        for (int i = 0; i < 16; i++) out[i][3] = uint8_t(a[(bits >> (3 * i)) & 7]);
+    }
+}
 
 struct Entry {
     uint32_t id;
@@ -272,6 +323,8 @@ const FormatInfo& Format(uint32_t f) {
     return f < table.size() ? *table[f] : kUnknown;
 }
 
+const FormatInfo& TextureFormat(const TextureDesc& d) { return PartialBlocks(d) ? kDecodedBlocks : Format(d.format); }
+
 bool Describe(uint32_t header, TextureDesc& d) {
     using namespace kernel;
     if (!header) return false;
@@ -333,6 +386,22 @@ void DecodeLevel(const TextureDesc& d, uint32_t level, uint32_t face, const uint
     uint32_t h = d.linear ? d.height : std::max(d.height >> level, 1u);
     uint32_t z = d.linear ? 1 : std::max(d.depth >> level, 1u);
     const uint8_t* src = guest + (d.cube ? face * FaceSize(d) : 0) + LevelOffset(d, level);
+    if (f.compressed && PartialBlocks(d)) {
+        // decoded at the level's own size, the texels past it dropped
+        uint32_t bw = std::max(1u, (w + 3) / 4), bh = std::max(1u, (h + 3) / 4);
+        row_pitch = w * 4;
+        out.assign(size_t(row_pitch) * h * z, 0);
+        uint8_t texels[16][4];
+        for (uint32_t k = 0; k < z; k++)
+            for (uint32_t by = 0; by < bh; by++)
+                for (uint32_t bx = 0; bx < bw; bx++) {
+                    DecodeBlock(d.format, src + ((size_t(k) * bh + by) * bw + bx) * f.bits, texels);
+                    for (uint32_t y = by * 4; y < std::min(h, by * 4 + 4); y++)
+                        for (uint32_t x = bx * 4; x < std::min(w, bx * 4 + 4); x++)
+                            std::memcpy(&out[((size_t(k) * h + y) * w + x) * 4], texels[(y & 3) * 4 + (x & 3)], 4);
+                }
+        return;
+    }
     if (f.compressed) {
         uint32_t bw = std::max(1u, (w + 3) / 4), bh = std::max(1u, (h + 3) / 4);
         row_pitch = bw * f.bits;
