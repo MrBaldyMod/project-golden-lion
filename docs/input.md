@@ -34,8 +34,66 @@ An axis with `|f| < 0.25` (double at `0x13BE18`) is stored as 0, each axis on it
 The rest of the record holds the digital buttons (`+0x10` held, `+0x1A` newly pressed) and the 8 analog buttons
 (`+0x12` raw, `+0x1C` pressed past 1).
 
-**Input manager** (initialised at `0x4B770`, updated at `0x4B7C0`): 4 entries of `0x938` bytes. Each holds a pointer
-to its port's controller record and a copy of an action table (`0x231` dwords from `0x144660`).
+**Input manager** (global object at `0x1B5B58`; initialised at `0x4B770`, controllers read at `0x4B7C0`): 4 entries
+of `0x938` bytes, one per port. Each entry starts with a pointer to its port's controller record.
+
+**Controller bytes** (`0x4AF20`, per entry). The record becomes 34 bytes, which `0x4B7F0(port)` returns (null when no
+controller is on the port):
+
+| Index | Source |
+|---|---|
+| `0x00`–`0x07` | dpad up, down, left, right, Start, Back, LS, RS: 0 or `0xFF` |
+| `0x08`–`0x0B` | LX, LY, RX, RY: `(f + 1) × 127.5`, truncated; Y is flipped (`(1 − f) × 127.5`), so up is low |
+| `0x0C`–`0x13` | A B X Y black white LT RT, the analog values |
+| `0x14`–`0x1D` | button pairs as axes, `(a − b) / 2 + 0x80` (index tables at `0x144648`, `0x144654`) |
+
+**Actions** (`0x4B9B0`, each frame). 187 actions of 12 bytes per entry, at entry `+0x70`, initialised from the
+definitions at `0x144660`: `+0` flags (word), `+2` dead zone (byte), `+8` value. A binding layout maps action to
+source index: 4-byte pairs from `+4`, ending at action `0xFFFF`. The layouts are at `0x145030`, `0x104` bytes each,
+and `0x4B8C0` selects one. `0x4B8F0(port, action)` returns an action's value.
+
+Value flags:
+- `1` analog
+- `2` pressed this frame
+- `4` signed (source − `0x80`)
+- `8` squared response
+- `0x10` two sources
+
+An analog value has the dead zone taken off and the rest stretched back to full range.
+
+| Action | Layout 0 source | Flags | Dead zone | Use |
+|---|---|---|---|---|
+| `7` | LY | signed | 32 | move forward/back |
+| `8` | LX | signed | 32 | strafe |
+| `9` | RX | signed, squared | 32 | turn |
+| `0xA` | RY | signed, squared | 32 | look up/down |
+| `0x11`, `0x12` | RY, RX | signed | 32 | (not yet traced) |
+
+A stick therefore passes through three filters: the 0.25 float dead zone, the action's dead zone of 32 out of 128, and
+for look a squared curve. That is why the mouse-as-stick feels wrong.
+
+**Players.** `0x72580(i)` on `0x2FC188` returns player `i`; `0x147C94` holds the count. A player's port is at `+0x750`.
+
+**On-foot look** (player controller, `0x62000`–`0x63800`, `ebx` = player):
+- Rates per frame: pitch = action `0xA` × 0.03 / 128 × invert, where invert = `+1` unless the byte at `0x1B8056` is
+  set. Yaw = −action `9` × 0.03 / 128, × 1.15 on one path (`0x630F0`).
+- Path `0x624CD` also scales both rates for zoom:
+  - zoomed (`+0x4E6 & 2`): `(+0x538 − 5) × 0.0333 × 0.26 + 0.04`
+  - otherwise the weapon's factor `+0x350C` when the weapon's `+0x3530` is 2
+  - doubled when `+0x4E8 & 2`
+- `0x5CFA0(&pitchRate, &yawRate, dt)` adds recoil and shake.
+- Then at `0x6351A`:
+  - **pitch `+0x3EC`** += pitchRate × dt, clamped to ±1.45 rad (`0x136444`, `0x136448`)
+  - **yaw `+0x3E8`** += yawRate × dt, wrapped by 2π (`0x136700`)
+  - Down is positive pitch; turning right lowers yaw. `dt` is `[ebp+8]`.
+- Skipped when `+0x4E6 & 1`.
+
+**Mounted gun look** (`0x62930`–`0x62B4C`):
+- The same actions, scaled by the gun's turn speed `+0x6F4`.
+- `0x5CFA0` is called at `0x62A46`.
+- Then **yaw `+0x528`** (limited to ±`+0x520` when that is set, wrapped by 2π) and **pitch `+0x52C`** (limited to
+  ±`+0x524`).
+- Sounds `0x16`/`0x17` start and stop with the turning.
 
 ## Plan: mouse look and movement done properly
 
@@ -44,9 +102,13 @@ Medal of Honor: Rising Sun was built on this engine, and its PC port's approach 
 - **Mouse look.** Add raw mouse counts straight to the player's yaw and pitch, in a mid-function `[[hook]]` in the
   look update, before the game integrates the stick. The game's own limits, wrapping and camera then apply, and the
   aim is 1:1 with no dead zone or turn-rate curve. Scale the turn by the zoom (field of view) so scopes slow it down.
-  Find the player that the input manager gives port 1, so the hook moves only that player.
-  Still to find in Frontline: the player's yaw and pitch fields, the on-foot look update, and the mounted-gun look
-  update.
+  Move only the player whose `+0x750` is port 0.
+  Hook sites, both after `0x5CFA0` so recoil still applies:
+  - on foot, `0x6351A`: add to `+0x3E8` and `+0x3EC`
+  - mounted gun, `0x62A4B`: add to `+0x528` and `+0x52C`
+
+  The game's clamps and wraps run after the hook. Follow the game's invert setting (`0x1B8056`), and reuse its own
+  zoom factor (above).
 - **Keyboard movement.** Find how the move actions turn stick values into speed (dead zone, any byte quantisation,
   any length clamp). Then set each axis so full and diagonal movement come out at the intended speed, instead of
   ±1 per axis.
