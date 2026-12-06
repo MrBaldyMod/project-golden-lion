@@ -45,6 +45,7 @@ settings.toml
 .vscode/
 .idea/
 CLAUDE.md
+PLAN.md
 .claude/
 
 # Local temporary folder

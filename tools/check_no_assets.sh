@@ -8,7 +8,7 @@ else
 fi
 
 bad=$(printf '%s\n' "$files" | grep -iE \
-    '(^|/)(assets|generated|re|DATA|VIDEO_TS|\.vscode|\.claude)/|(^|/)CLAUDE\.md$|\.(xbe|xsh|msh|viv|iso|abk|ast|asf|mus|mpc|mpf|xfn|bum|xbx|x)$')
+    '(^|/)(assets|generated|re|DATA|VIDEO_TS|\.vscode|\.claude)/|(^|/)(CLAUDE|PLAN)\.md$|\.(xbe|xsh|msh|viv|iso|abk|ast|asf|mus|mpc|mpf|xfn|bum|xbx|x)$')
 
 if [ -n "$bad" ]; then
     echo "check_no_assets: refusing, these must never be committed:" >&2
