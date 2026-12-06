@@ -1,6 +1,7 @@
 // Keyboard and mouse as a virtual controller on port 1, merged with a real controller there if one is plugged in.
-// The keys are read while the game window has focus; the mouse moves the right stick, from raw input, while the
-// cursor is captured (on focus or a click in the window; Alt+Tab releases it).
+// The keys are read while the game window has focus. The mouse, from raw input while the cursor is captured (on focus
+// or a click in the window; Alt+Tab releases it), turns the player through the look hooks (mouse_look.cpp) in play,
+// and moves the right stick elsewhere.
 #include "kbm.h"
 
 #define NOMINMAX
@@ -59,7 +60,11 @@ constexpr double kWheelSeconds = 0.06;
 
 HWND g_hwnd = nullptr;
 std::atomic<bool> g_captured{false};
-std::atomic<int32_t> g_dx{0}, g_dy{0};
+std::atomic<int32_t> g_dx{0}, g_dy{0};          // for the right stick
+std::atomic<int32_t> g_look_dx{0}, g_look_dy{0};  // for the look hooks
+std::atomic<int64_t> g_look_taken{0};             // when a look hook last took them, steady clock ticks
+// the look hooks own the mouse while they run this often; a gap this long also drops counts gathered meanwhile
+constexpr double kLookIdleSeconds = 0.25;
 std::atomic<int64_t> g_wheel_until{0};  // steady clock ticks
 
 int64_t Now() { return std::chrono::steady_clock::now().time_since_epoch().count(); }
@@ -84,6 +89,8 @@ void Capture() {
     ShowCursor(FALSE);
     g_dx = 0;
     g_dy = 0;
+    g_look_dx = 0;
+    g_look_dy = 0;
 }
 
 void Release() {
@@ -122,6 +129,8 @@ bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t*) {
                 if (!(m.usFlags & MOUSE_MOVE_ABSOLUTE)) {
                     g_dx += m.lLastX;
                     g_dy += m.lLastY;
+                    g_look_dx += m.lLastX;
+                    g_look_dy += m.lLastY;
                 }
                 if (m.usButtonFlags & RI_MOUSE_WHEEL)
                     g_wheel_until = Now() + int64_t(kWheelSeconds / Seconds(1));
@@ -173,13 +182,22 @@ void Pad(int port, input::Pad& pad) {
         double dt = Seconds(now - last);
         if (dt >= kSampleSeconds) {
             double dx = g_dx.exchange(0), dy = g_dy.exchange(0);
-            rx = g_captured ? Stick(dx / dt) : 0;
-            ry = g_captured ? Stick(-dy / dt) : 0;  // mouse y grows downwards, the stick's upwards
+            bool look = Seconds(now - g_look_taken) < kLookIdleSeconds;  // in play the hooks turn the player instead
+            rx = g_captured && !look ? Stick(dx / dt) : 0;
+            ry = g_captured && !look ? Stick(-dy / dt) : 0;  // mouse y grows downwards, the stick's upwards
             last = now;
         }
         if (rx) pad.rx = rx;
         if (ry) pad.ry = ry;
     }
+}
+
+bool TakeLook(int32_t& dx, int32_t& dy) {
+    int64_t now = Now(), last = g_look_taken.exchange(now);
+    dx = g_look_dx.exchange(0);
+    dy = g_look_dy.exchange(0);
+    if (!g_captured || !Focused() || Seconds(now - last) >= kLookIdleSeconds) dx = dy = 0;  // paused or in a menu meanwhile
+    return dx || dy;
 }
 
 }  // namespace kbm

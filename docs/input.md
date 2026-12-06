@@ -8,10 +8,15 @@ without one; a real controller on that port still works.
 
 - Keys are read while the game window has focus and set buttons and the left stick. The default keys are in the
   tables at the top of `kbm.cpp`.
-- The mouse moves the right stick, from raw input, while the cursor is captured. It is captured on focus or a click
-  in the window, and released on Alt+Tab.
-
-This is a stand-in. Mouse movement goes through the game's stick handling (dead zone, turn rates), so it is not 1:1.
+- The mouse turns the player directly in play. Hooks in `config/game.toml` call `src/common/mouse_look.cpp`:
+  - on foot at `0x6351A`, mounted gun at `0x62A4B`
+  - each adds 0.05° per count to the player's yaw and pitch, scaled by the game's own zoom scale on foot
+  - it follows the game's invert-look option, and the game's clamps and wraps still apply
+  - only the player on port 1, found in the game's player list, is moved
+- Elsewhere (menus, pause), the mouse moves the right stick instead. The hooks own the mouse while they run, and lose
+  it after 0.25 s without a call; counts gathered meanwhile are dropped.
+- The mouse is read from raw input while the cursor is captured. It is captured on focus or a click in the window,
+  and released on Alt+Tab.
 
 ## How the game reads the controller
 
