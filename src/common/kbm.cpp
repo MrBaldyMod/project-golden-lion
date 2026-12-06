@@ -48,9 +48,10 @@ constexpr Button kButtons[] = {
 constexpr int kMoveUp = 'W', kMoveDown = 'S', kMoveLeft = 'A', kMoveRight = 'D';
 
 // mouse to right stick: mouse counts per second for a full deflection, and the deflection the smallest movement
-// gets, to clear the game's stick dead zone. Both to be tuned in game.
+// gets. The game zeroes any stick axis under 0.25 (0xB6600, docs/input.md), so the smallest movement starts just
+// past that.
 constexpr double kFullSpeed = 1500.0;
-constexpr double kMinDeflection = 0.20;
+constexpr double kMinDeflection = 0.27;
 // mouse speed is measured over at least this long: the game may poll more than once a frame
 constexpr double kSampleSeconds = 0.008;
 // a wheel notch holds Y this long (weapon switch)
