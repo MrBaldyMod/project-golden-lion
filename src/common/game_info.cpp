@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "kbm.h"
 
 // what the runtime asks of the game; strings must be set, hooks may stay null
 const app::GameInfo app::kGame = {
@@ -15,9 +16,9 @@ const app::GameInfo app::kGame = {
     .save = nullptr,                      // writes more into it
     .init = nullptr,                      // after the settings load, before the window and boot
     .loaded = nullptr,                    // image in memory, before its entry point runs
-    .window = nullptr,                    // the game window is up
-    .message = nullptr,                   // window messages first; true takes one
+    .window = kbm::Window,                // the game window is up: raw mouse input
+    .message = kbm::Message,              // window messages first; true takes one
     .ui = nullptr,                        // ImGui drawing each frame
-    .pad = nullptr,                       // changes a polled pad
+    .pad = kbm::Pad,                      // keyboard and mouse into port 1
     .rumble = nullptr,                    // changes a rumble before it is set
 };
