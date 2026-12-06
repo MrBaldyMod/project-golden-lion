@@ -5,4 +5,7 @@ where it came from, so it can be sent upstream or reapplied after an SDK update.
 
 | Change | Files | Why | Source |
 |---|---|---|---|
-| _none yet_ | | | |
+| `xbe_symbols --candidates <file>`: for each name left at 0, lists byte matches with callees ignored and the starts with the most constants in common | `tools/symbols/main.cpp` | finding XDK functions for a build the SDK has no signatures for (4928) | ported from a sibling XboxXBE-Recomp project's local SDK changes (generic tooling only) |
+| `xbe_symbols --check <config.toml> <sdk>/xdk`: checks hand-filled addresses against the build's signatures (same bytes, or same calling convention) | `tools/symbols/main.cpp` | verifying hand-found 4928 addresses before `--sign` | same |
+| `xbe_symbols` keeps a relative XBE path as given in the written config (`[xbe] path`) instead of always `assets/<file name>` | `tools/symbols/main.cpp` | XBEs kept in a subfolder of `assets/` | same |
+| XDK 4928 support: `xdk/4928/signatures.toml` (seeded from 4831, re-signed from verified addresses), `xdk/4928/layout.toml` | `xdk/4928/` | Medal of Honor: Frontline links XDK 4928 | written for this project, see `docs/xdk4928.md` |
