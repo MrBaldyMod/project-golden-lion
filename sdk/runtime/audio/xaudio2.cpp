@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "audio/audio.h"
+#include "core/hitch.h"
 #include "core/log.h"
 
 namespace audio {
@@ -241,6 +242,7 @@ void StartOutput(std::function<void(float*, uint32_t)> render) {
     std::future<void> known = opened.get_future();
     std::thread([render, opened = std::move(opened)]() mutable {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        hitch::NameThread("audio");
         std::optional<Output> out = Open();
         opened.set_value();
         if (!out) LOGE("audio: XAudio2 unavailable, no sound");

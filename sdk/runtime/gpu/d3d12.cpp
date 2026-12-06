@@ -31,10 +31,12 @@
 
 #include "app/app.h"
 #include "core/diag.h"
+#include "core/hitch.h"
 #include "core/log.h"
 #include "gpu/backend.h"
 #include "gpu/backend_common.h"
 #include "gpu/ext.h"
+#include "gpu/shader_cache.h"
 #include "gpu/shaders.h"
 #include "gpu/texture.h"
 #include "gpu/texturedumper.h"
@@ -48,6 +50,7 @@ namespace gpu {
 namespace {
 
 constexpr int kFrames = 3;
+constexpr UINT kCompileFlags = D3DCOMPILE_OPTIMIZATION_LEVEL1;  // also the disk shader cache's tag
 constexpr uint64_t kStaleFrames = 8;  // frames a target may go unused and still be read back
 constexpr uint64_t kUploadSize = 64ull << 20;
 // a draw starting with less than this left in the frame's ring waits for the GPU and starts the ring over
@@ -769,6 +772,8 @@ D3D12Backend::Alloc D3D12Backend::Upload(uint64_t size, uint64_t align) {
     }
     // too big for the ring: a buffer of its own, released with the frame
     g_perf.overflow++;
+    hitch::Scope hs(hitch::Kind::Buffer);
+    hs.Text("%llu KB", (unsigned long long)(size >> 10));
     ComPtr<ID3D12Resource> r;
     D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_UPLOAD};
     constexpr uint64_t kOwnAlign = 0x10000;  // a committed buffer's size granularity
@@ -900,6 +905,8 @@ Target* D3D12Backend::EnsureTarget(const Surface& s, bool depth) {
     UpdateTargetUsed(slot.data);
     if (slot.sized) return &slot.it->second;
     if (slot.it != targets_.end()) ReleaseTarget(slot.it);
+    hitch::Scope hs(hitch::Kind::Target);
+    hs.Text("%08X %ux%u%s", slot.data, slot.gw, slot.gh, depth ? " depth" : "");
     Target t;
     t.depth = depth;
     t.gw = slot.gw;
@@ -1129,6 +1136,28 @@ void D3D12Backend::Blit(ID3D12Resource* src, DXGI_FORMAT fmt, const float uvrect
     DrawFullScreen(EnsureBlitPipeline(o.rtv, o.over), cb.gpu, slot, si);
 }
 
+// shaders compiled in earlier runs, beside the executable; XBE_SHADER_CACHE=0 leaves it off
+const ShaderCache& DiskShaders() {
+    static const ShaderCache cache = [] {
+        ShaderCache c;
+        const char* v = std::getenv("XBE_SHADER_CACHE");
+        if (v && !std::strcmp(v, "0")) return c;
+        // the folder's tag: the cache's layout, the flags and the compiler DLL's build (its link time and size)
+        constexpr uint32_t kLayout = 1;
+        uint32_t tag[4] = {kLayout, kCompileFlags, 0, 0};
+        if (HMODULE m = GetModuleHandleW(L"d3dcompiler_47.dll")) {
+            auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(m);
+            auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(reinterpret_cast<const uint8_t*>(m) + dos->e_lfanew);
+            tag[2] = nt->FileHeader.TimeDateStamp;
+            tag[3] = nt->OptionalHeader.SizeOfImage;
+        }
+        c.Open(app::ExeDir() / "shadercache", Hash(tag, sizeof tag));
+        if (c.On()) LOGR("shader cache: %s", c.Dir().string().c_str());
+        return c;
+    }();
+    return cache;
+}
+
 ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const char* profile, uint64_t& hash) {
     // one source can hold several entry points
     uint64_t profile_seed = Hash(profile, std::strlen(profile));
@@ -1139,15 +1168,26 @@ ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const
     ComPtr<ID3DBlob> code;
     ComPtr<ID3DBlob> err;
     PerfScope perf_compile{g_perf.compile};
+    hitch::Scope hs(hitch::Kind::Shader);
+    std::vector<uint8_t> cached;
+    if (DiskShaders().Load(hash, cached) && SUCCEEDED(D3DCreateBlob(cached.size(), &code))) {
+        std::memcpy(code->GetBufferPointer(), cached.data(), cached.size());
+        hs.Text("%s %016llX from the cache", profile, (unsigned long long)hash);
+        blobs_[hash] = code;
+        return code.Get();
+    }
+    code.Reset();
+    hs.Text("%s %016llX, %zu bytes of HLSL", profile, (unsigned long long)hash, src.size());
     g_perf.shaders++;
-    HRESULT hr = D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, entry, profile,
-                            D3DCOMPILE_OPTIMIZATION_LEVEL1, 0, &code, &err);
+    HRESULT hr = D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, entry, profile, kCompileFlags, 0,
+                            &code, &err);
     if (FAILED(hr)) {
         LOGE("d3d12: %s compile failed: %s", profile, err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
         LOGE("%s", src.c_str());
         blobs_[hash] = nullptr;
         return nullptr;
     }
+    DiskShaders().Store(hash, code->GetBufferPointer(), code->GetBufferSize());
     blobs_[hash] = code;
     return code.Get();
 }
@@ -1358,6 +1398,8 @@ ID3D12PipelineState* D3D12Backend::EnsurePipeline(const PsoKey& k, ID3DBlob* vs,
     if (k.topo == uint32_t(Topology::Points)) ExpandPoints(d, k.sprite);
     ComPtr<ID3D12PipelineState> pso;
     g_perf.psos++;
+    hitch::Scope hs(hitch::Kind::Pipeline);
+    hs.Text("%016llX, %u inputs", (unsigned long long)h, n);
     if (FAILED(dev_->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso)))) LOGE("d3d12: pipeline creation failed");
     psos_[h] = pso;
     return pso.Get();
@@ -1402,6 +1444,9 @@ bool SameTexture(const Tex& tx, const TextureDesc& d) {
 // false when the texture could not be made, its entry dropped
 bool D3D12Backend::CreateTexture(Tex& tx, const TextureDesc& d, const FormatInfo& fi, uint64_t key) {
     g_perf.newtex++;
+    hitch::Scope hs(hitch::Kind::Texture);
+    hs.Text("%08X %ux%ux%u, %u levels, format %02X%s", d.data, d.width, d.height, d.depth, d.levels, d.format,
+            d.cube ? ", cube" : "");
     if (tx.res) CurrentFrame().garbage.push_back(tx.res);
     tx = Tex{};
     tx.d = d;
@@ -1519,6 +1564,8 @@ ID3D12Resource* D3D12Backend::BindGuestTexture(const State& s, int stage, const 
         g_perf.sig += PerfMs(perf_t);
         if (sig != tx.sig || !same) {
             PerfScope perf_up{g_perf.texup};
+            hitch::Scope hs(hitch::Kind::Upload);
+            hs.Text("%08X %ux%u, %u KB%s", d.data, d.width, d.height, total >> 10, same ? "" : ", new");
             g_perf.texups++;
             g_perf.texup_bytes += total;
             tx.sig = sig;
@@ -2353,6 +2400,8 @@ void D3D12Backend::ResetFrame() {
     Frame& f = CurrentFrame();
     if (f.fence && fence_->GetCompletedValue() < f.fence) {
         auto perf_wait = PerfClock::now();
+        hitch::Scope hs(hitch::Kind::Fence);
+        hs.Text("frame resources");
         WaitFence(f.fence);
         g_perf.wait += PerfMs(perf_wait);
     }
@@ -2396,8 +2445,13 @@ void D3D12Backend::Present(const Surface& front) {
     DeliverReports();
     bool vsync = app::Get().vsync;
     auto perf_swap = PerfClock::now();
-    swap_->Present(vsync ? 1 : 0, !vsync && tearing_ ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    {
+        hitch::Scope hs(hitch::Kind::Swap);
+        hs.Text("%s", vsync ? "vsync" : "no vsync");
+        swap_->Present(vsync ? 1 : 0, !vsync && tearing_ ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    }
     g_perf.swap += PerfMs(perf_swap);
+    hitch::Present();
 
     presents_++;
     presents_seen_.store(presents_);
@@ -2454,6 +2508,8 @@ void D3D12Backend::Sync(uint32_t data, uint32_t) {
     auto it = targets_.find(TargetMapKey(data, false));
     if (it == targets_.end() || !it->second.drawn || TargetStale(data)) return;
     PerfScope perf_sync{g_perf.sync};
+    hitch::Scope hs(hitch::Kind::ReadBack);
+    hs.Text("%08X %ux%u", data, it->second.gw, it->second.gh);
     g_perf.syncs++;
     if (diag::Perf()) {
         LOG_FIRST(16, "perf: read-back of %08X (%ux%u guest, %ux%u host)", data, it->second.gw, it->second.gh,

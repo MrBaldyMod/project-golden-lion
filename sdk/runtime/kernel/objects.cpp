@@ -271,7 +271,10 @@ static uint32_t WaitFor(const std::vector<ObjectRef>& objs, bool wait_all, int64
 
 uint32_t Wait(const std::vector<ObjectRef>& objs, bool wait_all, int64_t timeout, bool alertable) {
     SuspendPoint();
+    Thread* self = Current();
+    if (self) self->waiting = true;
     uint32_t r = WaitFor(objs, wait_all, timeout, alertable);
+    if (self) self->waiting = false;
     SuspendPoint();
     return r;
 }
