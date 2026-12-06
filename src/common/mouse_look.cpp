@@ -11,7 +11,7 @@
 
 namespace {
 
-// turn per mouse count, before zoom
+// turn per mouse count, before zoom and [mouse] sensitivity
 constexpr float kRadiansPerCount = 0.05f * 3.14159265f / 180.0f;
 constexpr float kTwoPi = 6.28318531f;
 
@@ -89,7 +89,7 @@ float Zoom(uint8_t* base, uint32_t player) {
 void Turn(uint8_t* base, uint32_t player, uint32_t yaw, uint32_t pitch, float scale) {
     int32_t dx, dy;
     if (!kbm::TakeLook(dx, dy)) return;
-    float k = kRadiansPerCount * scale;
+    float k = kRadiansPerCount * kbm::Sensitivity() * scale;
     bool inverted = R8(base, kMultiplayer) ? R8(base, kPortInvert + R32(base, player + kPort) * 0x1C) != 0
                                            : R8(base, kInvertLook) != 0;
     float invert = inverted ? -1.0f : 1.0f;

@@ -37,3 +37,16 @@ endif()
 
 # target name = GAME_EXE in build.bat, xbe = GAME_XBE
 add_xbe_image(MOHF DEFAULT.XBE game.toml ${GAME_PARTITIONS} game)
+
+# settings: src/common/settings.default.toml is embedded in the executable (kDefaultSettings, settings_default.h),
+# which writes it out when no settings.toml is beside it, and copied there after a build unless one already is
+set(SETTINGS_DEFAULT ${CMAKE_CURRENT_SOURCE_DIR}/src/common/settings.default.toml)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SETTINGS_DEFAULT})
+file(READ ${SETTINGS_DEFAULT} SETTINGS_TEXT)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated_include/settings_default.h
+     CONTENT "#pragma once\ninline constexpr char kDefaultSettings[] = R\"toml(${SETTINGS_TEXT})toml\";\n" @ONLY)
+target_include_directories(MOHF PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated_include)
+add_custom_command(TARGET MOHF POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -DSRC=${SETTINGS_DEFAULT} -DDST=$<TARGET_FILE_DIR:MOHF>/settings.toml
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/copy_if_missing.cmake
+    VERBATIM)

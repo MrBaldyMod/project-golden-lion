@@ -1,0 +1,59 @@
+# Medal of Honor: Frontline settings.
+# The build puts this file beside MOHF.exe if none is there yet, and the game writes it again if it is missing.
+# Delete it to get the defaults back.
+
+# Display: "fullscreen", "borderless" or "windowed". Width and height 0 use the desktop resolution.
+display_mode = "borderless"
+width = 0
+height = 0
+render_percent = 100           # render resolution, percent of the output height
+fps_cap = 60                   # 0 unlimited, 1 the monitor's refresh rate
+vsync = true
+anisotropic_filtering = 0      # 0 as the game asks, else 2, 4, 8 or 16
+# renderer = "d3d12"           # "d3d11", "d3d12" or "vulkan"; left out, the best one for this PC is picked
+
+# Textures: images in textures\replacement\ replace the game's; dumps go to textures\dumps\ (format 0 PNG, 1 DDS)
+custom_textures = true
+dump_textures = false
+texture_dump_format = 0
+
+audio_output = 0               # 0 auto, 1 stereo, 2 surround, 3 mono
+join_ip = ""                   # system link: a host past the local network to look for as well
+
+# Keyboard and mouse controls. Each action takes a list of keys, any of which does it; [] leaves it unbound.
+# A key may be in more than one list. Key names, case ignored:
+#   A-Z, 0-9, F1-F12, Space, Enter, Escape, Tab, Backspace, CapsLock,
+#   LeftShift, RightShift, LeftCtrl, RightCtrl, LeftAlt, RightAlt,
+#   Up, Down, Left, Right, Insert, Delete, Home, End, PageUp, PageDown,
+#   Minus, Equals, LeftBracket, RightBracket, Semicolon, Apostrophe, Comma, Period, Slash, Backslash, Grave,
+#   Numpad0-Numpad9, NumpadAdd, NumpadSubtract, NumpadMultiply, NumpadDivide, NumpadDecimal,
+#   Mouse1 (left), Mouse2 (right), Mouse3 (middle), Mouse4, Mouse5, WheelUp, WheelDown
+# The keys act as the controller buttons in brackets, as the game's default "MOH Sharpshooter" layout uses them.
+# A controller plugged into port 1 works alongside them.
+[controls]
+move_forward = ["W"]           # left stick
+move_back = ["S"]
+strafe_left = ["A"]
+strafe_right = ["D"]
+fire = ["Mouse1"]              # right trigger
+aim = ["Mouse2"]               # left trigger
+jump = ["Space"]               # Y
+crouch = ["C", "LeftCtrl"]     # B
+reload = ["R"]                 # X
+action = ["E"]                 # A: use, open, talk
+next_weapon = ["WheelDown"]    # black
+prev_weapon = ["WheelUp"]      # white
+melee = ["F"]                  # right stick click
+center_view = ["Mouse3"]       # left stick click
+call_hq = ["Tab"]              # back: hints from HQ
+pause = ["Escape"]             # start
+# d-pad: browses menus; in play, sniper zoom and the HUD toggle
+dpad_up = ["Up"]
+dpad_down = ["Down"]
+dpad_left = ["Left"]
+dpad_right = ["Right"]
+menu_accept = ["Enter"]        # A
+menu_back = ["Backspace"]      # B
+
+[mouse]
+sensitivity = 1.0              # look speed; the game's own invert look option applies
