@@ -10,8 +10,10 @@ without one; a real controller on that port still works.
   tables at the top of `kbm.cpp`.
 - The mouse turns the player directly in play. Hooks in `config/game.toml` call `src/common/mouse_look.cpp`:
   - on foot at `0x6351A`, mounted gun at `0x62A4B`
-  - each adds 0.05° per count to the player's yaw and pitch, scaled by the game's own zoom scale on foot
-  - it follows the game's invert-look option, and the game's clamps and wraps still apply
+  - each adds 0.05° per count to the player's yaw and pitch. On foot it is scaled the way the game scales the look
+    rates: only in the zoom state (`+0x4E4 & 0x10`, path `0x6243C`). Walking (path `0x630F0`) is unscaled.
+  - it follows the game's invert-look option (per port in multiplayer, `0x2FB893 + port × 0x1C`), and the game's
+    clamps and wraps still apply
   - only the player on port 1, found in the game's player list, is moved
 - Elsewhere (menus, pause), the mouse moves the right stick instead. The hooks own the mouse while they run, and lose
   it after 0.25 s without a call; counts gathered meanwhile are dropped.
