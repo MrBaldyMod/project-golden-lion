@@ -9,9 +9,18 @@ out = "generated/game"
 partitions = 32
 code_sections = [".text", "D3D", "D3DX", "XGRPH", "DSOUND", "XPP"]
 library = "MOHF.dll"  # <exe>.dll, which the executable delay loads
+# by hand, docs/xdk4928.md: library data the analysis decoded as code (hi exclusive)
+data_ranges = [
+  [0x0EA518, 0x0EB7C0],  # D3D: byte tables and float constants after the last function (ret 0xEA514) to the raw end
+  [0x117720, 0x11A610],  # D3DX: constant tables and interface GUIDs after the last function (ret 0x11771D) to the raw end
+  [0x11C6D8, 0x11C71C],  # XGRPH: copy of the D3D byte table after the last function (ret 0x11C6D4) to the raw end
+  [0x124430, 0x12532C],  # DSOUND: default wave format, pointers and tables after the last function (ret 0x12442B) to the raw end
+  [0x125580, 0x12575C],  # XPP: device type records (XPP_MemoryUnitType 0x1255B8, XPP_GamepadType 0x125694) before the code
+]
 
 # extra entry points
 [functions]
+0x12575C = ""  # by hand: XPP code reached only through the pointer at 0x1255CC (XPP_MemoryUnitType + 0x14)
 
 # functions the host replaces or calls by name, 0 where the image has none
 [symbols]
