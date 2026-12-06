@@ -20,6 +20,12 @@ struct FormatInfo {
 
 const FormatInfo& Format(uint32_t xbox_format);
 
+struct TextureDesc;
+// what a texture is uploaded as: Format(d.format), except DXT whose level 0 is not whole 4x4 blocks (2x2, 1x1,
+// 8x2...), which DecodeLevel decodes to BGRA8 at its own size (padded to blocks it would sample the block's unused
+// texels across [0, 1])
+const FormatInfo& TextureFormat(const TextureDesc& d);
+
 // a D3DPixelContainer decoded
 struct TextureDesc {
     uint32_t data = 0;  // guest virtual address of level 0

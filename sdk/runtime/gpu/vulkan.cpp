@@ -1978,7 +1978,7 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, DrawTextures& 
     if (tit != targets_.end() && !d.cube && d.depth == 1 && !fi.compressed) {
         return BindTargetTexture(s, stage, d, tit->second, stages);
     }
-    return BindGuestTexture(s, stage, d, fi, stages);
+    return BindGuestTexture(s, stage, d, TextureFormat(d), stages);
 }
 
 VkImageView VulkanBackend::BindTargetTexture(const State& s, int stage, const TextureDesc& d, Target& t,

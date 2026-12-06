@@ -477,7 +477,7 @@ void Load(uint64_t key, const fs::path& path, uint32_t revision) {
 
 Image Decode(const TextureDesc& d, const uint8_t* guest, const uint32_t* palette) {
     Image img;
-    img.format = UploadFormat(Format(d.format).host);
+    img.format = UploadFormat(TextureFormat(d).host);
     img.width = d.width;
     img.height = d.height;
     img.levels.resize(d.levels);
