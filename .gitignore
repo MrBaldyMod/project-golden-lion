@@ -1,14 +1,51 @@
+# build
 /out/
 /build/
+*.zip
+*.pdb
 *.exe
+*.obj
+*.o
 __pycache__/
+
+# recompiled / decompiled code, derived from the game: never committed
 /generated/
+/re/
+
+# user's own game files: never committed
 /assets/
+*.xbe
+*.XBE
+*.xsh
+*.msh
+*.viv
+*.iso
+*.abk
+*.ast
+*.asf
+*.mus
+*.mpc
+*.mpf
+*.xfn
+*.bum
+*.xbx
+*.x
+**/DATA/
+**/VIDEO_TS/
+
+# runtime files
 settings.toml
 /logs/
 /hdd/
 /CrashDumps/
-/CLAUDE.md
-.claude/
+/textures/
+
+# editors and local notes
 .vs/
 .vscode/
+.idea/
+CLAUDE.md
+.claude/
+
+# Local temporary folder
+.local

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuses a commit that stages game files, generated/decompiled code, editor settings or local notes.
+# Enable once per clone:  git config core.hooksPath tools/hooks
+exec sh "$(git rev-parse --show-toplevel)/tools/check_no_assets.sh"
