@@ -1,5 +1,6 @@
 // Keyboard and mouse as a virtual controller on port 1, merged with a real controller there if one is plugged in.
-// The keys are read while the game window has focus. The mouse, from raw input while the cursor is captured (on focus
+// The keys are read while the game window has focus; each action's keys come from [controls] in settings.toml, over
+// the defaults in settings.default.toml. The mouse, from raw input while the cursor is captured (on focus
 // or a click in the window; Alt+Tab releases it), turns the player through the look hooks (mouse_look.cpp) in play,
 // and moves the right stick elsewhere.
 #include "kbm.h"
@@ -13,9 +14,18 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
 
+#include <toml++/toml.hpp>
+
+#include "app/app.h"
 #include "core/log.h"
+#include "settings_default.h"  // kDefaultSettings, settings.default.toml as the build embeds it
 
 namespace kbm {
 
@@ -25,28 +35,119 @@ namespace {
 constexpr uint16_t kDpadUp = 1 << 0, kDpadDown = 1 << 1, kDpadLeft = 1 << 2, kDpadRight = 1 << 3;
 constexpr uint16_t kStart = 1 << 4, kBack = 1 << 5, kLeftThumb = 1 << 6, kRightThumb = 1 << 7;
 // analog[] indices
-enum Analog { kA, kB, kX, kY, kBlack, kWhite, kLeftTrigger, kRightTrigger };
+enum AnalogIndex : int { kA, kB, kX, kY, kBlack, kWhite, kLeftTrigger, kRightTrigger };
 
-// Default keys, until bindings are configurable. Menus: arrows, Enter, Backspace; Esc is Start (pause).
-struct Digital {
-    int vk;
-    uint16_t bit;
+// what an action presses on the virtual controller
+struct Target {
+    enum Kind { Button, Analog, StickX, StickY } kind;  // buttons bit, analog[] index, or the left stick's direction
+    int value;
 };
-constexpr Digital kDigital[] = {
-    {VK_UP, kDpadUp},    {VK_DOWN, kDpadDown}, {VK_LEFT, kDpadLeft}, {VK_RIGHT, kDpadRight},
-    {VK_ESCAPE, kStart}, {VK_TAB, kBack},      {VK_LSHIFT, kLeftThumb}, {'V', kRightThumb},
+// keys: virtual-key codes, and these for the wheel
+constexpr int kWheelUp = 0x100, kWheelDown = 0x101;
+struct Action {
+    const char* name;  // key in [controls]
+    Target target;
+    std::vector<int> keys;
 };
-struct Button {
-    int vk;
-    Analog index;
+// the game's default "MOH Sharpshooter" controller layout; the keys come from settings.default.toml and settings.toml
+std::vector<Action> g_actions = {
+    {"move_forward", {Target::StickY, 1}},     {"move_back", {Target::StickY, -1}},
+    {"strafe_left", {Target::StickX, -1}},     {"strafe_right", {Target::StickX, 1}},
+    {"fire", {Target::Analog, kRightTrigger}}, {"aim", {Target::Analog, kLeftTrigger}},
+    {"jump", {Target::Analog, kY}},            {"crouch", {Target::Analog, kB}},
+    {"reload", {Target::Analog, kX}},          {"action", {Target::Analog, kA}},
+    {"next_weapon", {Target::Analog, kBlack}}, {"prev_weapon", {Target::Analog, kWhite}},
+    {"melee", {Target::Button, kRightThumb}},  {"center_view", {Target::Button, kLeftThumb}},
+    {"call_hq", {Target::Button, kBack}},      {"pause", {Target::Button, kStart}},
+    {"dpad_up", {Target::Button, kDpadUp}},    {"dpad_down", {Target::Button, kDpadDown}},
+    {"dpad_left", {Target::Button, kDpadLeft}}, {"dpad_right", {Target::Button, kDpadRight}},
+    {"menu_accept", {Target::Analog, kA}},     {"menu_back", {Target::Analog, kB}},
 };
-constexpr Button kButtons[] = {
-    {VK_RETURN, kA}, {VK_SPACE, kA},     {VK_BACK, kB},       {VK_LCONTROL, kB}, {'C', kB},
-    {'R', kX},       {'Q', kY},          {'F', kBlack},       {'E', kWhite},
-    {VK_RBUTTON, kLeftTrigger},          {VK_LBUTTON, kRightTrigger},
-};
-// left stick
-constexpr int kMoveUp = 'W', kMoveDown = 'S', kMoveLeft = 'A', kMoveRight = 'D';
+float g_sensitivity = 1.0f;
+
+// key names in the settings file, compared without case
+const std::vector<std::pair<std::string, int>>& KeyNames() {
+    static const std::vector<std::pair<std::string, int>> names = [] {
+        std::vector<std::pair<std::string, int>> n;
+        for (char c = 'A'; c <= 'Z'; c++) n.push_back({std::string(1, c), c});
+        for (char c = '0'; c <= '9'; c++) n.push_back({std::string(1, c), c});
+        for (int i = 1; i <= 12; i++) n.push_back({"F" + std::to_string(i), VK_F1 + i - 1});
+        for (int i = 0; i <= 9; i++) n.push_back({"Numpad" + std::to_string(i), VK_NUMPAD0 + i});
+        const std::pair<const char*, int> named[] = {
+            {"Space", VK_SPACE},          {"Enter", VK_RETURN},        {"Escape", VK_ESCAPE},
+            {"Tab", VK_TAB},              {"Backspace", VK_BACK},      {"CapsLock", VK_CAPITAL},
+            {"LeftShift", VK_LSHIFT},     {"RightShift", VK_RSHIFT},   {"LeftCtrl", VK_LCONTROL},
+            {"RightCtrl", VK_RCONTROL},   {"LeftAlt", VK_LMENU},       {"RightAlt", VK_RMENU},
+            {"Up", VK_UP},                {"Down", VK_DOWN},           {"Left", VK_LEFT},
+            {"Right", VK_RIGHT},          {"Insert", VK_INSERT},       {"Delete", VK_DELETE},
+            {"Home", VK_HOME},            {"End", VK_END},             {"PageUp", VK_PRIOR},
+            {"PageDown", VK_NEXT},        {"Minus", VK_OEM_MINUS},     {"Equals", VK_OEM_PLUS},
+            {"LeftBracket", VK_OEM_4},    {"RightBracket", VK_OEM_6},  {"Semicolon", VK_OEM_1},
+            {"Apostrophe", VK_OEM_7},     {"Comma", VK_OEM_COMMA},     {"Period", VK_OEM_PERIOD},
+            {"Slash", VK_OEM_2},          {"Backslash", VK_OEM_5},     {"Grave", VK_OEM_3},
+            {"NumpadAdd", VK_ADD},        {"NumpadSubtract", VK_SUBTRACT}, {"NumpadMultiply", VK_MULTIPLY},
+            {"NumpadDivide", VK_DIVIDE},  {"NumpadDecimal", VK_DECIMAL},
+            {"Mouse1", VK_LBUTTON},       {"Mouse2", VK_RBUTTON},      {"Mouse3", VK_MBUTTON},
+            {"Mouse4", VK_XBUTTON1},      {"Mouse5", VK_XBUTTON2},
+            {"WheelUp", kWheelUp},        {"WheelDown", kWheelDown},
+        };
+        for (const auto& [name, code] : named) n.push_back({name, code});
+        return n;
+    }();
+    return names;
+}
+
+int KeyCode(const std::string& name) {
+    for (const auto& [n, code] : KeyNames())
+        if (_stricmp(n.c_str(), name.c_str()) == 0) return code;
+    return 0;
+}
+
+const char* KeyName(int code) {
+    for (const auto& [n, c] : KeyNames())
+        if (c == code) return n.c_str();
+    return "?";
+}
+
+// [controls] and [mouse] of a settings table; what it leaves out keeps its value
+void Apply(const toml::table& t, const char* from) {
+    if (const toml::table* controls = t["controls"].as_table()) {
+        for (Action& a : g_actions) {
+            const toml::node* node = controls->get(a.name);
+            if (!node) continue;
+            std::vector<int> keys;
+            auto add = [&](const toml::node& n) {
+                std::string name = n.value_or(std::string());
+                if (int code = KeyCode(name)) keys.push_back(code);
+                else LOGW("kbm: %s: unknown key \"%s\" for %s", from, name.c_str(), a.name);
+            };
+            if (const toml::array* list = node->as_array()) {
+                for (const toml::node& n : *list) add(n);
+            } else {
+                add(*node);  // a single key without the brackets
+            }
+            a.keys = std::move(keys);
+        }
+        for (const auto& [key, node] : *controls) {
+            bool known = std::any_of(g_actions.begin(), g_actions.end(),
+                                     [&](const Action& a) { return key.str() == a.name; });
+            if (!known) LOGW("kbm: %s: unknown control \"%s\"", from, std::string(key.str()).c_str());
+        }
+    }
+    if (auto s = t["mouse"]["sensitivity"].value<double>(); s && *s > 0) g_sensitivity = float(*s);
+}
+
+// the defaults, once, before the settings file's keys
+void Defaults() {
+    static bool done;
+    if (done) return;
+    done = true;
+    try {
+        Apply(toml::parse(kDefaultSettings), "settings.default.toml");
+    } catch (const toml::parse_error& e) {
+        LOGE("kbm: the built-in default settings do not parse: %s", std::string(e.description()).c_str());
+    }
+}
 
 // mouse to right stick: mouse counts per second for a full deflection, and the deflection the smallest movement
 // gets. The game zeroes any stick axis under 0.25 (0xB6600, docs/input.md), so the smallest movement starts just
@@ -55,7 +156,7 @@ constexpr double kFullSpeed = 1500.0;
 constexpr double kMinDeflection = 0.27;
 // mouse speed is measured over at least this long: the game may poll more than once a frame
 constexpr double kSampleSeconds = 0.008;
-// a wheel notch holds Y this long (weapon switch)
+// a wheel notch holds its keys' buttons this long
 constexpr double kWheelSeconds = 0.06;
 
 HWND g_hwnd = nullptr;
@@ -65,7 +166,7 @@ std::atomic<int32_t> g_look_dx{0}, g_look_dy{0};  // for the look hooks
 std::atomic<int64_t> g_look_taken{0};             // when a look hook last took them, steady clock ticks
 // the look hooks own the mouse while they run this often; a gap this long also drops counts gathered meanwhile
 constexpr double kLookIdleSeconds = 0.25;
-std::atomic<int64_t> g_wheel_until{0};  // steady clock ticks
+std::atomic<int64_t> g_wheel_up_until{0}, g_wheel_down_until{0};  // steady clock ticks
 
 int64_t Now() { return std::chrono::steady_clock::now().time_since_epoch().count(); }
 double Seconds(int64_t ticks) {
@@ -74,7 +175,11 @@ double Seconds(int64_t ticks) {
 }
 
 bool Focused() { return g_hwnd && GetForegroundWindow() == g_hwnd; }
-bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+bool Down(int key) {
+    if (key == kWheelUp) return Now() < g_wheel_up_until;
+    if (key == kWheelDown) return Now() < g_wheel_down_until;
+    return (GetAsyncKeyState(key) & 0x8000) != 0;
+}
 
 void Clip() {
     RECT r;
@@ -108,6 +213,37 @@ int16_t Stick(double counts_per_second) {
 
 }  // namespace
 
+void Load(const void* table) {
+    Defaults();
+    Apply(*static_cast<const toml::table*>(table), app::kGame.settings);
+}
+
+void Save(void* table) {
+    Defaults();
+    toml::table controls;
+    for (const Action& a : g_actions) {
+        toml::array keys;
+        for (int k : a.keys) keys.push_back(KeyName(k));
+        controls.insert(a.name, std::move(keys));
+    }
+    auto& t = *static_cast<toml::table*>(table);
+    t.insert_or_assign("controls", std::move(controls));
+    t.insert_or_assign("mouse", toml::table{{"sensitivity", double(g_sensitivity)}});
+}
+
+void Init() {
+    Defaults();  // no settings file: the load hook did not run
+    std::filesystem::path file = app::ExeDir() / app::kGame.settings;
+    std::error_code ec;
+    if (std::filesystem::exists(file, ec)) return;
+    std::ofstream out(file, std::ios::binary);
+    out << kDefaultSettings;
+    if (out) LOGI("kbm: wrote the default %s", app::kGame.settings);
+    else LOGW("kbm: could not write %s", file.string().c_str());
+}
+
+float Sensitivity() { return g_sensitivity; }
+
 void Window(void* hwnd) {
     g_hwnd = static_cast<HWND>(hwnd);
     RAWINPUTDEVICE mouse{};
@@ -132,8 +268,10 @@ bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t*) {
                     g_look_dx += m.lLastX;
                     g_look_dy += m.lLastY;
                 }
-                if (m.usButtonFlags & RI_MOUSE_WHEEL)
-                    g_wheel_until = Now() + int64_t(kWheelSeconds / Seconds(1));
+                if (m.usButtonFlags & RI_MOUSE_WHEEL) {
+                    int64_t until = Now() + int64_t(kWheelSeconds / Seconds(1));
+                    (int16_t(m.usButtonData) > 0 ? g_wheel_up_until : g_wheel_down_until) = until;
+                }
             }
             break;  // the host's DefWindowProc frees the input
         }
@@ -161,14 +299,18 @@ void Pad(int port, input::Pad& pad) {
     pad.connected = true;  // a controller is always there for the keyboard
     if (!Focused()) return;
 
-    for (const Digital& d : kDigital)
-        if (Down(d.vk)) pad.buttons |= d.bit;
-    for (const Button& b : kButtons)
-        if (Down(b.vk)) pad.analog[b.index] = 0xFF;
-    if (Now() < g_wheel_until) pad.analog[kY] = 0xFF;
-
-    int x = (Down(kMoveRight) ? 1 : 0) - (Down(kMoveLeft) ? 1 : 0);
-    int y = (Down(kMoveUp) ? 1 : 0) - (Down(kMoveDown) ? 1 : 0);
+    int x = 0, y = 0;
+    for (const Action& a : g_actions) {
+        if (!std::any_of(a.keys.begin(), a.keys.end(), Down)) continue;
+        switch (a.target.kind) {
+            case Target::Button: pad.buttons |= uint16_t(a.target.value); break;
+            case Target::Analog: pad.analog[a.target.value] = 0xFF; break;
+            case Target::StickX: x += a.target.value; break;
+            case Target::StickY: y += a.target.value; break;
+        }
+    }
+    x = std::clamp(x, -1, 1);
+    y = std::clamp(y, -1, 1);
     if (x) pad.lx = int16_t(x * 32767);
     if (y) pad.ly = int16_t(y * 32767);
 

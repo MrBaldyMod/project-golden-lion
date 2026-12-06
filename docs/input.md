@@ -6,11 +6,12 @@
 `GameInfo` hooks (`window`, `message`, `pad`); no SDK change. Port 1 always reports a controller, so the game runs
 without one; a real controller on that port still works.
 
-- Keys are read while the game window has focus and set buttons and the left stick. The default keys are in the
-  tables at the top of `kbm.cpp`.
+- Keys are read while the game window has focus. Each action's keys are in `[controls]` of `settings.toml` beside
+  the exe (see below), and each action presses one button of the game's default "MOH Sharpshooter" layout. A mouse
+  wheel notch holds its button for 0.06 s.
 - The mouse turns the player directly in play. Hooks in `config/game.toml` call `src/common/mouse_look.cpp`:
   - on foot at `0x6351A`, mounted gun at `0x62A4B`
-  - each adds 0.05° per count to the player's yaw and pitch. On foot it is scaled the way the game scales the look
+  - each adds 0.05° × `[mouse] sensitivity` per count to the player's yaw and pitch. On foot it is scaled the way the game scales the look
     rates: only in the zoom state (`+0x4E4 & 0x10`, path `0x6243C`). Walking (path `0x630F0`) is unscaled.
   - it follows the game's invert-look option (per port in multiplayer, `0x2FB893 + port × 0x1C`), and the game's
     clamps and wraps still apply
@@ -19,6 +20,44 @@ without one; a real controller on that port still works.
   it after 0.25 s without a call; counts gathered meanwhile are dropped.
 - The mouse is read from raw input while the cursor is captured. It is captured on focus or a click in the window,
   and released on Alt+Tab.
+
+## Settings file
+
+`src/common/settings.default.toml` holds every default. CMake embeds it in the exe (`settings_default.h`,
+`kDefaultSettings`) and copies it beside the exe after a build if no `settings.toml` is there yet
+(`tools/copy_if_missing.cmake`). At launch the game applies the embedded defaults, then the file's own
+`[controls]` and `[mouse]` (`kbm::Load`), and writes the default file if none exists (`kbm::Init`, which covers a
+release zip, which ships without one). Unknown keys or action names are logged and skipped. The SDK's own
+`app::Save` (only on a renderer fallback today) rewrites the file through `kbm::Save` and loses the comments.
+
+## Default controls ("MOH Sharpshooter")
+
+The in-game controls screen, and the player code that reads each action (player controller `0x61000`–`0x64000`,
+action values from `0x4B8F0`):
+
+| Controller | Action | Code | Default keys |
+|---|---|---|---|
+| Left stick | move / strafe | actions `7`, `8` | W A S D |
+| Right stick | look / turn | actions `9`, `0xA` | mouse (look hooks) |
+| RT | fire | `0xE`, analog (`0x6381B`) | Mouse1 |
+| LT | aim | `0x10`, sets the zoom state `+0x4E4 & 0x10` when the weapon can zoom (`0x62078`) | Mouse2 |
+| Y | jump | `0xB`: event `0x114` when on the ground (`+0x4E4 & 2`) and not zoomed (`0x61D30`) | Space |
+| B | crouch | `0xC`: crouch or stand (`0x60BC0` / `0x5DA20`, `0x621CC`) | C, LeftCtrl |
+| X | reload | event `0x11` to the player's script (`0x63B64`) | R |
+| A | action (use) | `0xD`, `0x63BE5`; in multiplayer it posts event `0x12` instead | E |
+| Black / White | next / previous weapon | events to the player's script | WheelDown / WheelUp |
+| RS click | melee attack | event to the player's script | F |
+| LS click | center view | `0x16`: pitch set to 0 (`0x61CF5`) | Mouse3 |
+| D-pad | sniper zoom, toggle HUD; browses menus | | arrows |
+| Back | call HQ for hints | `0x17` (`0x896C5`) | Tab |
+| Start | pause | | Escape |
+
+In menus A selects (also Enter) and B goes back (also Backspace).
+
+The binding table built into the XBE (`0x145030`, layouts 0–3) gives action `0xC` to White and `0xF`, `0x13`,
+`0x14`, `0x15` to X, B, Black, RS. That does not match the screen (B crouches, White is previous weapon), so the
+chosen controller layout must be applied at run time; that path is not traced. Events `0x11`–`0x14` go through the
+script VM (`0x2E850`), whose handlers are in level data. The keys therefore follow the screen, not the table.
 
 ## How the game reads the controller
 
