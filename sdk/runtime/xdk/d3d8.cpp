@@ -927,6 +927,9 @@ HLE_STDCALL(D3DDevice_CreateVertexShader, 4) {
     }
     gpu::ParseDeclaration(*vs);
     uint32_t rec = mem::AllocSystem(16, 16);
+    // titles read the record through the library's own getters: +8 holds the program's instruction count
+    // (GetVertexShaderSize reads [handle + 7]; XDK 4928 CreateVertexShader stores it there)
+    W32(rec + 8, uint32_t(vs->program.size() / 4));
     vs->handle = rec | 1;
     g_vs[vs->handle] = vs;
     W32(out, vs->handle);
