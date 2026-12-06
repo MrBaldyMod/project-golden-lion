@@ -19,6 +19,15 @@ data_ranges = [
 ]
 
 # extra entry points
+# by hand, docs/input.md: mouse look (src/common/mouse_look.cpp), after the game adds recoil to the look rates
+[[hook]]
+at = 0x6351A  # on foot: before yaw +0x3E8 and pitch +0x3EC are stepped, wrapped and clamped
+call = "MohfLookOnFoot"
+
+[[hook]]
+at = 0x62A4B  # mounted gun: before yaw +0x528 and pitch +0x52C are stepped and limited
+call = "MohfLookMounted"
+
 [functions]
 0x12575C = ""  # by hand: XPP code reached only through the pointer at 0x1255CC (XPP_MemoryUnitType + 0x14)
 
