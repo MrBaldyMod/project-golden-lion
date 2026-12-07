@@ -126,8 +126,8 @@ constexpr uint16_t kStateSwitchFirst = 11, kStateSwitchLast = 13;  // put away (
 // by category, in the order a second press goes through them; slot 37 (a scripted item) is in none
 const std::vector<int> kCategories[4] = {
     {14, 15, 16, 20, 21, 24, 25, 29},  // M1 Garand, Springfield, Gewehr 43, Thompson, MP40, StG 44, BAR, shotgun
-    {6, 7, 8, 5},                      // Colt .45, Walther P38, silenced pistol, Liberator
-    {30, 32, 36, 35},                  // bazooka, Panzerschreck, pebble, ham bone
+    {6, 7, 8},                         // Colt .45, Walther P38, silenced pistol
+    {30, 32},                          // bazooka, Panzerschreck
     {33, 34},                          // grenades
 };
 
