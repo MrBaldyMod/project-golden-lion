@@ -23,6 +23,10 @@ include(${SDK}/cmake/XbeRecomp.cmake)
 
 file(GLOB XBE_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
 list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/game/")
+# local dev tools (overlays, counters): src/dev/ is git-ignored and built only with MOHF_DEV, which the local dev
+# preset (CMakeUserPresets.json) sets; release.bat refuses to package a build that has it
+option(MOHF_DEV "Build the local dev tools in src/dev/ into the executable" OFF)
+list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/dev/")
 
 # partitions as xbe_symbols wrote them into config/game.toml
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS config/game.toml)
@@ -37,6 +41,15 @@ endif()
 
 # target name = GAME_EXE in build.bat, xbe = GAME_XBE
 add_xbe_image(MOHF DEFAULT.XBE game.toml ${GAME_PARTITIONS} game)
+
+if(MOHF_DEV)
+    file(GLOB DEV_SOURCES CONFIGURE_DEPENDS src/dev/*.cpp)
+    if(NOT DEV_SOURCES)
+        message(FATAL_ERROR "MOHF_DEV is on, but src/dev/ has no sources")
+    endif()
+    target_sources(MOHF PRIVATE ${DEV_SOURCES})
+    target_compile_definitions(MOHF PRIVATE MOHF_DEV=1)
+endif()
 
 # settings: src/common/settings.default.toml is embedded in the executable (kDefaultSettings, settings_default.h),
 # which writes it out when no settings.toml is beside it, and copied there after a build unless one already is
