@@ -128,6 +128,11 @@ charge.
 
 - `logs\mohf.log`: a `menu mouse: screen ...` line the first time each screen is analysed, with its items, and
   `menu mouse: text ...` for the first few strings measured.
+- `menu mouse: pointer shown` / `hidden: ...` each time the pointer shows or hides, with the reason (no menu, a key
+  was pressed, the window is not in front, the cursor is outside the window).
+- The pointer follows the Windows cursor, which `kbm` clips to the window while it has the mouse. At launch the
+  window can take the mouse before it has a size. A clip to that empty rectangle pinned the cursor, and the
+  pointer, to the top left corner, so an empty clip is skipped and tried again with the next mouse input.
 - Dev build: F10 draws the current screen's hit boxes. Items are light blue, the highlighted one green, the one under
   the pointer yellow, and the target red.
 
