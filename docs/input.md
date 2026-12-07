@@ -13,9 +13,23 @@ without one; a real controller on that port still works.
   - on foot at `0x6351A`, mounted gun at `0x62A4B`
   - each adds 0.05° × `[mouse] sensitivity` per count to the player's yaw and pitch. On foot it is scaled the way the game scales the look
     rates: only in the zoom state (`+0x4E4 & 0x10`, path `0x6243C`). Walking (path `0x630F0`) is unscaled.
-  - `[mouse] zoom_slowdown` eases that zoom scale: the mouse gets `scale ^ zoom_slowdown`. 1 is the game's own
-    (a scope's 0.17), 0 no slowdown, the default 0.5 its square root (a scope's 0.41). The game's slowdown was too
-    strong for a mouse.
+  - `[mouse] zoom_sensitivity` eases that zoom scale: the mouse gets `scale ^ (1 - zoom_sensitivity)`. 0 is the
+    game's own, 1 no slowdown, the default 0.5 its square root. The game's slowdown was too strong for a mouse. The
+    older name `zoom_slowdown` (the other way round, 1 the game's own) is still read when the new key is missing.
+  - Scopes (Springfield, Gewehr; `+0x4E6 & 2`): `+0x538` is the view's horizontal half-angle in degrees (camera
+    `0x42790` takes its tangent; 35 unzoomed, `0x136484`). The scope's target `+0x53C` starts at 35 and the d-pad
+    zoom moves it between 5 and 35 (`0x61EAF`). The game's scale `(fov − 5) × 0.0333 × 0.26 + 0.04` is close to
+    `0.3 × tan(fov) / tan(35°)`. Easing all of it made full zoom (5°) about three times too fast on screen, so the
+    mouse gets `ease(0.3) × tan(fov) / tan(35°)`: the eased value at the widest view, times the zoom's own ratio, the
+    same on-screen speed at every zoom level.
+  - Scope zoom: `zoom_in` / `zoom_out` in `[controls]` (WheelUp / WheelDown by default) step the scope's target
+    `+0x53C`, each wheel notch or key press multiplying the magnification (tan of the half-angle) by √2, within the
+    d-pad zoom's limits (5 and 35, `0x12D968`, `0x136724`): six steps from widest to full zoom. The on-foot hook
+    takes the steps each frame (`kbm::TakeZoomSteps`) and drops them unless the player looks through a scope
+    (`+0x4E6 & 2`). The d-pad zoom still works.
+  - No weapon change through a scope: `src/game/hooks.cpp` drops the player script's next / previous weapon events
+    (18 / 19, from actions `0x13` / `0x14` at `0x63B2B`) while `+0x4E6 & 2`, from the keys and a controller alike, so
+    the wheel only zooms there.
   - it follows the game's invert-look option (per port in multiplayer, `0x2FB893 + port × 0x1C`), and the game's
     clamps and wraps still apply
   - only the player on port 1, found in the game's player list, is moved
@@ -23,6 +37,67 @@ without one; a real controller on that port still works.
   it after 0.25 s without a call; counts gathered meanwhile are dropped.
 - The mouse is read from raw input while the cursor is captured. It is captured on focus or a click in the window,
   and released on Alt+Tab.
+
+## Firing
+
+The fire action (`0xE`) sends the player's script event 16 each frame it is held (`0x63954`, not while `+0x1230`
+counts down), and event 148 each frame it is not, with a shot of type 1 to the weapon (`0x64F20`, the weapon stops).
+The script is level data: class `player` in each `level.viv` (one copy for every level; `player_6_1` and
+`multiplayer` derive from it and leave its firing alone). Its machine 0, as read with the GameCube decomp's script
+disassembler:
+
+- state 0 (ready), event 16: sets var 0 (trigger held) and enters state 8 (16 for grenades)
+- state 8 (firing), entry: when var 1 (weapon ready) is set, clears it and plays fire animation 8004 on the weapon
+  (8011 for the last round of a Garand or Springfield). The animation's event 125 calls `PlayerFireMyWeapon`: a
+  shot of type 0, which the weapon fires when its timer `+0x2D4` is out, then adds its fire delay.
+- state 8, event 21 (the weapon's timer ran out, `0x99519`): sets var 1; if the trigger is still held, enters
+  state 8 again (the animation restarts, the next shot), or state 9 on an empty clip
+- state 8, event 26 (the fire animation ended): back to ready (state 6) once var 1 is set, or reload
+- state 8, event 148: clears var 0; event 16 only sets it
+
+So a held trigger fires at the weapon's rate, but a new pull after a release waits for the old fire animation's end.
+For the automatic weapons (types 20 Thompson, 21 MP40, 24 StG 44, 25 BAR) `src/game/hooks.cpp` overrides the
+script event call (`0x2E850`): on event 16 after a 148, when the script is in state 8 (thread 0 `+0x1C`, script
+object at player `+0x3E0`), not on a mounted gun, the clip is not empty, the weapon is not reloading and its timer
+is out, it sends event 21, the event a held trigger gets. State 8 is entered afresh and the fire animation starts
+again from its first frame. The weapon's timer still sets the rate of fire; when it is not yet out, the weapon sends
+event 21 itself when it is. Weapon (`player weapon +0x34F4`): `+0x2A0` properties, `+0x2D0` reserve, `+0x2D2` clip,
+`+0x2D4` timer, `+0x2D8` shot type, `+0x2E4` type, `+0x2EC & 1` reloading.
+
+## Weapon keys
+
+`weapon_primary`, `weapon_pistol`, `weapon_special` and `weapon_grenade` in `[controls]` (1, 2, 3, and 4 or G)
+select a weapon of their category. From a weapon of the category, the key takes the next one of it that the player
+has (a second rifle, the other grenade kind); otherwise the one of it last held, else the first in the list. A
+category with nothing usable does nothing.
+
+The player's 45 weapon slots (player `+0x56C`, `+0x568` the current one, -1 for none) are indexed by weapon type:
+`CycleWeapon` (`0x5C850`, thiscall `(direction, only slot or -1)`, `ret 8`) walks them, and the script's
+`GetPlayerAmmo` takes a type as the slot. A slot is selectable by the weapon object's `+0x3556 & 4`, grenades by
+rounds left (clip `+0x2D2` plus reserve `+0x2D0`; `0x64EE0`). The types, named by their pickup prompts (the weapon
+CRC switch in `GetWeaponInfoByCRC` gives each its prompt string, 348 on, in the text of `DATA/chars.bum`):
+
+| Category | Slots |
+|---|---|
+| primary | 14 M1 Garand, 15 Springfield '03, 16 Gewehr 43, 20 Thompson, 21 MP40, 24 StG 44, 25 BAR, 29 shotgun |
+| pistol | 6 Colt .45, 7 Walther P38, 8 silenced pistol, 5 Liberator |
+| special | 30 bazooka, 32 Panzerschreck, 36 pebble, 35 ham bone |
+| grenade | 33, 34 |
+
+Slot 37 has no prompt; a level message (453) forces the player to it through script state 6. It is in no category.
+
+The switch goes through the script as the wheel's does, with its checks and its put-away and draw animations. Script
+state 0, event 18 (next weapon), when the player can switch (`PlayerCanSwitchWeapon`): var 9 = 1, var 12 = -1,
+state 11 (put away, `DisablePlayerShoot`), then 12 (put-away animation 8001), then 13, whose entry calls
+`PlayerSwitchWeapons(var 9)` (built-in `0x20290`, `CycleWeapon(var 9, -1)`) or, when var 12 is not -1,
+`PlayerForceToWeapon(var 12)` (`0x253A0`, `CycleWeapon(1, var 12)`), and plays the draw animation 8000. Script
+globals are the int array at thread `+8`.
+
+`src/game/hooks.cpp` reads the key each frame of the local player's trigger event (16 or 148, in the `0x2E850`
+override), picks the slot, and sends event 18 as the game does (`immediate` 0). Its `0x5C850` override then turns
+the next `CycleWeapon(dir, -1)` for that player into `CycleWeapon(dir, slot)`. When the script does not start the
+switch (states 11 to 13 within two frames), the request is dropped. No key works on a mounted gun or through a
+scope.
 
 ## Settings file
 
@@ -48,10 +123,12 @@ action values from `0x4B8F0`):
 | B | crouch | `0xC`: crouch or stand (`0x60BC0` / `0x5DA20`, `0x621CC`) | C, LeftCtrl |
 | X | reload | event `0x11` to the player's script (`0x63B64`) | R |
 | A | action (use) | `0xD`, `0x63BE5`; in multiplayer it posts event `0x12` instead | E |
-| Black / White | next / previous weapon | events to the player's script | WheelDown / WheelUp |
+| Black / White | next / previous weapon | events 18 / 19 to the player's script; none through a scope | WheelDown / WheelUp |
 | RS click | melee attack | event to the player's script | F |
 | LS click | center view | `0x16`: pitch set to 0 (`0x61CF5`) | Mouse3 |
 | D-pad | sniper zoom, toggle HUD; browses menus | | arrows |
+| (none) | scope zoom in / out | `+0x53C` (mouse_look.cpp) | WheelUp / WheelDown |
+| (none) | primary weapon, pistol, special weapon, grenade | see "Weapon keys" | 1, 2, 3, 4 and G |
 | Back | call HQ for hints | `0x17` (`0x896C5`) | Tab |
 | Start | pause | | Escape |
 

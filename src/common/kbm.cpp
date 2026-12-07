@@ -41,7 +41,10 @@ enum AnalogIndex : int { kA, kB, kX, kY, kBlack, kWhite, kLeftTrigger, kRightTri
 
 // what an action presses on the virtual controller
 struct Target {
-    enum Kind { Button, Analog, StickX, StickY } kind;  // buttons bit, analog[] index, or the left stick's direction
+    // buttons bit, analog[] index, the left stick's direction, a scope zoom step (+1 in, -1 out; mouse_look.cpp
+    // takes these, the controller has none) or a weapon category (1 primary, 2 pistol, 3 special, 4 grenade;
+    // src/game/hooks.cpp takes these)
+    enum Kind { Button, Analog, StickX, StickY, Zoom, Weapon } kind;
     int value;
 };
 // keys: virtual-key codes, and these for the wheel
@@ -59,6 +62,9 @@ std::vector<Action> g_actions = {
     {"jump", {Target::Analog, kY}},            {"crouch", {Target::Analog, kB}},
     {"reload", {Target::Analog, kX}},          {"action", {Target::Analog, kA}},
     {"next_weapon", {Target::Analog, kBlack}}, {"prev_weapon", {Target::Analog, kWhite}},
+    {"zoom_in", {Target::Zoom, 1}},            {"zoom_out", {Target::Zoom, -1}},
+    {"weapon_primary", {Target::Weapon, 1}},   {"weapon_pistol", {Target::Weapon, 2}},
+    {"weapon_special", {Target::Weapon, 3}},   {"weapon_grenade", {Target::Weapon, 4}},
     {"melee", {Target::Button, kRightThumb}},  {"center_view", {Target::Button, kLeftThumb}},
     {"call_hq", {Target::Button, kBack}},      {"pause", {Target::Button, kStart}},
     {"dpad_up", {Target::Button, kDpadUp}},    {"dpad_down", {Target::Button, kDpadDown}},
@@ -66,7 +72,7 @@ std::vector<Action> g_actions = {
     {"menu_accept", {Target::Analog, kA}},     {"menu_back", {Target::Analog, kB}},
 };
 float g_sensitivity = 1.0f;
-float g_zoom_slowdown = 0.5f;
+float g_zoom_sensitivity = 0.5f;
 std::vector<std::vector<int>> g_default_keys;  // by action, from settings.default.toml
 std::mutex g_keys_lock;  // the page changes keys on the render thread, Pad reads them on the game's
 
@@ -140,7 +146,10 @@ void Apply(const toml::table& t, const char* from) {
         }
     }
     if (auto s = t["mouse"]["sensitivity"].value<double>(); s && *s > 0) g_sensitivity = float(*s);
-    if (auto z = t["mouse"]["zoom_slowdown"].value<double>()) g_zoom_slowdown = std::clamp(float(*z), 0.0f, 1.0f);
+    if (auto z = t["mouse"]["zoom_sensitivity"].value<double>())
+        g_zoom_sensitivity = std::clamp(float(*z), 0.0f, 1.0f);
+    else if (auto old = t["mouse"]["zoom_slowdown"].value<double>())  // its earlier name, the other way round
+        g_zoom_sensitivity = 1.0f - std::clamp(float(*old), 0.0f, 1.0f);
 }
 
 // the defaults, once, before the settings file's keys
@@ -174,6 +183,7 @@ std::atomic<int64_t> g_look_taken{0};             // when a look hook last took 
 // the look hooks own the mouse while they run this often; a gap this long also drops counts gathered meanwhile
 constexpr double kLookIdleSeconds = 0.25;
 std::atomic<int64_t> g_wheel_up_until{0}, g_wheel_down_until{0};  // steady clock ticks
+std::atomic<int32_t> g_wheel{0};  // wheel turned since the zoom last took it, 120 a notch, up positive
 
 int64_t Now() { return std::chrono::steady_clock::now().time_since_epoch().count(); }
 double Seconds(int64_t ticks) {
@@ -236,7 +246,7 @@ void Save(void* table) {
     auto& t = *static_cast<toml::table*>(table);
     t.insert_or_assign("controls", std::move(controls));
     t.insert_or_assign("mouse", toml::table{{"sensitivity", double(g_sensitivity)},
-                                            {"zoom_slowdown", double(g_zoom_slowdown)}});
+                                            {"zoom_sensitivity", double(g_zoom_sensitivity)}});
 }
 
 void Init() {
@@ -251,9 +261,9 @@ void Init() {
 }
 
 float Sensitivity() { return g_sensitivity; }
-float ZoomSlowdown() { return g_zoom_slowdown; }
+float ZoomSensitivity() { return g_zoom_sensitivity; }
 void SetSensitivity(float v) { g_sensitivity = std::clamp(v, 0.05f, 10.0f); }
-void SetZoomSlowdown(float v) { g_zoom_slowdown = std::clamp(v, 0.0f, 1.0f); }
+void SetZoomSensitivity(float v) { g_zoom_sensitivity = std::clamp(v, 0.0f, 1.0f); }
 
 int ActionCount() { return int(g_actions.size()); }
 const char* ActionName(int action) { return g_actions[action].name; }
@@ -330,6 +340,7 @@ bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* resu
                 if (m.usButtonFlags & RI_MOUSE_WHEEL) {
                     int64_t until = Now() + int64_t(kWheelSeconds / Seconds(1));
                     (int16_t(m.usButtonData) > 0 ? g_wheel_up_until : g_wheel_down_until) = until;
+                    g_wheel += int16_t(m.usButtonData);
                 }
             }
             break;  // the host's DefWindowProc frees the input
@@ -369,6 +380,8 @@ void KeyboardPad(int port, input::Pad& pad) {
             case Target::Analog: pad.analog[a.target.value] = 0xFF; break;
             case Target::StickX: x += a.target.value; break;
             case Target::StickY: y += a.target.value; break;
+            case Target::Zoom: break;  // TakeZoomSteps
+            case Target::Weapon: break;  // TakeWeaponCategory
         }
     }
     keys_guard.unlock();
@@ -410,6 +423,56 @@ bool TakeLook(int32_t& dx, int32_t& dy) {
     dy = g_look_dy.exchange(0);
     if (!g_captured || !Focused() || Seconds(now - last) >= kLookIdleSeconds) dx = dy = 0;  // paused or in a menu meanwhile
     return dx || dy;
+}
+
+int TakeZoomSteps() {
+    static int64_t last = 0;
+    static int32_t rest = 0;           // part of a notch
+    static std::vector<int> was_down;  // the zoom actions' keys down at the last call, not the wheel
+    int64_t now = Now();
+    bool live = g_captured && Focused() && Seconds(now - last) < kLookIdleSeconds;  // not after a pause or a menu
+    last = now;
+    int32_t wheel = g_wheel.exchange(0);
+    rest = live ? rest + wheel : 0;
+    int notches = rest / 120;
+    rest -= notches * 120;
+    int steps = 0;
+    std::vector<int> down;
+    std::lock_guard guard(g_keys_lock);
+    for (const Action& a : g_actions) {
+        if (a.target.kind != Target::Zoom) continue;
+        for (int k : a.keys) {
+            if (k == kWheelUp) steps += a.target.value * std::max(notches, 0);
+            else if (k == kWheelDown) steps += a.target.value * std::max(-notches, 0);
+            else if (Down(k)) {
+                down.push_back(k);
+                if (std::find(was_down.begin(), was_down.end(), k) == was_down.end()) steps += a.target.value;
+            }
+        }
+    }
+    was_down = std::move(down);
+    return live ? steps : 0;
+}
+
+int TakeWeaponCategory() {
+    static int64_t last = 0;
+    static std::vector<int> was_down;  // the weapon actions' keys down at the last call
+    int64_t now = Now();
+    bool live = g_captured && Focused() && Seconds(now - last) < kLookIdleSeconds;  // not after a pause or a menu
+    last = now;
+    int category = 0;
+    std::vector<int> down;
+    std::lock_guard guard(g_keys_lock);
+    for (const Action& a : g_actions) {
+        if (a.target.kind != Target::Weapon) continue;
+        for (int k : a.keys) {
+            if (k == kWheelUp || k == kWheelDown || !Down(k)) continue;  // the wheel steps zoom and weapons
+            down.push_back(k);
+            if (std::find(was_down.begin(), was_down.end(), k) == was_down.end()) category = a.target.value;
+        }
+    }
+    was_down = std::move(down);
+    return live ? category : 0;
 }
 
 }  // namespace kbm

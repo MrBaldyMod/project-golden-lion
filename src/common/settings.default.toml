@@ -45,6 +45,13 @@ reload = ["R"]                 # X
 action = ["E"]                 # A: use, open, talk
 next_weapon = ["WheelDown"]    # black
 prev_weapon = ["WheelUp"]      # white
+zoom_in = ["WheelUp"]          # scope zoom, one step a press or wheel notch; weapons do not change while scoped
+zoom_out = ["WheelDown"]
+# a weapon category; a second press takes the next weapon of it (two rifles, two grenade kinds)
+weapon_primary = ["1"]         # rifle, submachine gun, shotgun
+weapon_pistol = ["2"]
+weapon_special = ["3"]         # bazooka, Panzerschreck, pebbles, ham bone
+weapon_grenade = ["4", "G"]
 melee = ["F"]                  # right stick click
 center_view = ["Mouse3"]       # left stick click
 call_hq = ["Tab"]              # back: hints from HQ
@@ -59,4 +66,4 @@ menu_back = ["Backspace"]      # B
 
 [mouse]
 sensitivity = 1.0              # look speed; the game's own invert look option applies
-zoom_slowdown = 0.5            # how much aiming slows the mouse: 0 not at all, 1 as much as the game slows a stick
+zoom_sensitivity = 0.5         # mouse speed while aiming: 0 slowed as much as the game slows a stick, 1 not slowed

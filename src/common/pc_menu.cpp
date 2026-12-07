@@ -296,7 +296,7 @@ void SaveAll() {
         {"", "audio_output", std::to_string(s.audio_output)},
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
-        {"mouse", "zoom_slowdown", Num(kbm::ZoomSlowdown(), 2)},
+        {"mouse", "zoom_sensitivity", Num(kbm::ZoomSensitivity(), 2)},
     };
     for (int i = 0; i < kbm::ActionCount(); i++) values.push_back({"controls", kbm::ActionName(i), kbm::KeysToml(i)});
     SaveSettings(values);
@@ -334,10 +334,13 @@ bool g_changed = false;
 // what the controller layout calls the actions
 std::string ActionLabel(const char* name) {
     static const std::pair<const char*, const char*> kNames[] = {
-        {"action", "Use / open / talk"}, {"call_hq", "Call HQ (hints)"},   {"pause", "Pause"},
+        {"action", "Use"}, {"call_hq", "Call HQ (hints)"},   {"pause", "Pause"},
         {"dpad_up", "D-pad up"},         {"dpad_down", "D-pad down"},      {"dpad_left", "D-pad left"},
         {"dpad_right", "D-pad right"},   {"menu_accept", "Menu: select"},  {"menu_back", "Menu: go back"},
         {"next_weapon", "Next weapon"},  {"prev_weapon", "Previous weapon"}, {"aim", "Aim / zoom"},
+        {"zoom_in", "Scope zoom in"},    {"zoom_out", "Scope zoom out"},
+        {"weapon_primary", "Primary weapon"}, {"weapon_pistol", "Pistol"},
+        {"weapon_special", "Special weapon"}, {"weapon_grenade", "Grenade"},
     };
     for (const auto& [n, label] : kNames)
         if (!std::strcmp(n, name)) return label;
@@ -447,14 +450,14 @@ std::vector<Row> Rows(int tab) {
                                 g_changed = true;
                             },
                             nullptr});
-            rows.push_back({"Aim slowdown",
-                            "How much aiming slows the mouse. 100% is the game's own, as on a controller; 0% "
-                            "none.",
-                            [] { return std::to_string(int(std::lround(kbm::ZoomSlowdown() * 100))) + "%"; },
-                            [] { return kbm::ZoomSlowdown(); },
+            rows.push_back({"Zoom sensitivity",
+                            "Mouse speed while aiming. 0% slows it as much as the game slows a controller; 100% "
+                            "not at all. Scopes keep the same feel at every zoom level.",
+                            [] { return std::to_string(int(std::lround(kbm::ZoomSensitivity() * 100))) + "%"; },
+                            [] { return kbm::ZoomSensitivity(); },
                             [](int dir) {
-                                float v = std::round(kbm::ZoomSlowdown() * 10.0f + dir) / 10.0f;
-                                kbm::SetZoomSlowdown(v);
+                                float v = std::round(kbm::ZoomSensitivity() * 10.0f + dir) / 10.0f;
+                                kbm::SetZoomSensitivity(v);
                                 g_changed = true;
                             },
                             nullptr});

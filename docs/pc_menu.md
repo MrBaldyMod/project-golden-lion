@@ -69,7 +69,7 @@ whole screen).
 | Sound | Master volume (0 to 100%, steps of 5) | `master_volume` |
 | | Speakers (automatic, stereo, 5.1, mono) | `audio_output` |
 | Controls | Mouse sensitivity (0.1 to 5) | `[mouse] sensitivity` |
-| | Aim slowdown (0 to 100%) | `[mouse] zoom_slowdown` |
+| | Zoom sensitivity (0 to 100%) | `[mouse] zoom_sensitivity` |
 | Keybinds | each action: Enter, then a key or mouse button (it replaces the action's keys), Escape keeps the old ones; Reset all keys | `[controls]` |
 
 Drawn with ImGui over the game (foreground draw list) in the frame's rectangle (16:9 or 4:3, as the renderers'
