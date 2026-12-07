@@ -50,7 +50,7 @@ zoom_out = ["WheelDown"]
 # a weapon category; a second press takes the next weapon of it (two rifles, two grenade kinds)
 weapon_primary = ["1"]         # rifle, submachine gun, shotgun
 weapon_pistol = ["2"]
-weapon_special = ["3"]         # bazooka, Panzerschreck, pebbles, ham bone
+weapon_special = ["3"]         # bazooka, Panzerschreck
 weapon_grenade = ["4", "G"]
 melee = ["F"]                  # right stick click
 center_view = ["Mouse3"]       # left stick click

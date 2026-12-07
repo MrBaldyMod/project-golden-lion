@@ -83,8 +83,8 @@ CRC switch in `GetWeaponInfoByCRC` gives each its prompt string, 348 on, in the 
 | Category | Slots |
 |---|---|
 | primary | 14 M1 Garand, 15 Springfield '03, 16 Gewehr 43, 20 Thompson, 21 MP40, 24 StG 44, 25 BAR, 29 shotgun |
-| pistol | 6 Colt .45, 7 Walther P38, 8 silenced pistol, 5 Liberator |
-| special | 30 bazooka, 32 Panzerschreck, 36 pebble, 35 ham bone |
+| pistol | 6 Colt .45, 7 Walther P38, 8 silenced pistol |
+| special | 30 bazooka, 32 Panzerschreck |
 | grenade | 33, 34 |
 
 Slot 37 has no prompt; a level message (453) forces the player to it through script state 6. It is in no category.
