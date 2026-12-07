@@ -203,11 +203,16 @@ bool Down(int key) {
     return (GetAsyncKeyState(key) & 0x8000) != 0;
 }
 
+bool g_clip_pending = false;  // the last clip found no client area (window thread)
+
 void Clip() {
     RECT r;
     GetClientRect(g_hwnd, &r);
     MapWindowPoints(g_hwnd, nullptr, reinterpret_cast<POINT*>(&r), 2);
-    ClipCursor(&r);
+    // an empty client area (the window not sized yet at launch, or minimized) would pin the cursor to one point: the
+    // menu pointer stuck in the corner. Tried again with the next mouse input.
+    g_clip_pending = r.right <= r.left || r.bottom <= r.top;
+    ClipCursor(g_clip_pending ? nullptr : &r);
 }
 
 void Capture() {
@@ -330,6 +335,7 @@ bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* resu
         return true;
     }
     menumouse::Message(msg, wp, lp, g_captured);  // the pointer in menus: clicks, the wheel, keys
+    if (g_clip_pending && g_captured && (msg == WM_INPUT || msg == WM_MOUSEMOVE)) Clip();
     switch (msg) {
         case WM_INPUT: {
             RAWINPUT raw;

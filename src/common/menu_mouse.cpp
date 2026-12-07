@@ -769,7 +769,18 @@ int TakeWheel() {
 
 void Ui() {
     float x, y;
-    if (!Pointer(x, y)) return;
+    bool shown = Pointer(x, y);
+    // a line in the log each time the pointer shows or hides, and why
+    static int told = -1;
+    float cx, cy, cw, ch;
+    int why = shown ? 0 : !MenuUp() ? 1 : KeyboardHidden() ? 2 : GetForegroundWindow() != Hwnd() ? 3 : !Cursor(cx, cy, cw, ch) ? 4 : 5;
+    if (why != told) {
+        static const char* kWhy[] = {"shown", "hidden: no menu", "hidden: a key was pressed", "hidden: the window is not in front",
+                                     "hidden: the cursor is outside the window", "hidden"};
+        LOGR("menu mouse: pointer %s", kWhy[why]);
+        told = why;
+    }
+    if (!shown) return;
     ImVec2 d = ImGui::GetIO().DisplaySize;
     Frame f = FrameIn(d.x, d.y);
     float s = std::max(f.h / 30.0f, 14.0f) / 20.0f;  // a 20-unit arrow, 24 pixels at 720
