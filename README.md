@@ -6,7 +6,7 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 > [!NOTE]
 > This project does not include any game assets. You must provide the files from your own legally acquired copy of the game to install or build.
 
-## Installation
+## How to Play
 
 - Put your game files in the `assets` folder. This can be an ISO, or the extracted data files.
 - Run `MOHF.exe`. The first start compiles the game's code for your PC, this only happens once.
@@ -30,6 +30,19 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable sensiti
 ### General
 - **PC Options menu** - A PC Options box on the in-game Options screen opens a page of display, sound, mouse and keybind settings. Changes apply at once, without a restart, and are saved to `settings.toml`.
 - **Quit from the main menu** - Backspace on the main menu
+
+## Coming Soon
+
+- Proper widescreen
+- Unlocked FPS
+- FOV
+- Movement fixes
+- Shader compilation
+- Metrics display
+- Custom UI elements
+- Custom lighting
+- More customizable settings
+- Possible audio sliders
 
 ## System Requirements
 
