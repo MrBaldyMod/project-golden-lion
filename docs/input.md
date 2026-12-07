@@ -13,6 +13,9 @@ without one; a real controller on that port still works.
   - on foot at `0x6351A`, mounted gun at `0x62A4B`
   - each adds 0.05° × `[mouse] sensitivity` per count to the player's yaw and pitch. On foot it is scaled the way the game scales the look
     rates: only in the zoom state (`+0x4E4 & 0x10`, path `0x6243C`). Walking (path `0x630F0`) is unscaled.
+  - `[mouse] zoom_slowdown` eases that zoom scale: the mouse gets `scale ^ zoom_slowdown`. 1 is the game's own
+    (a scope's 0.17), 0 no slowdown, the default 0.5 its square root (a scope's 0.41). The game's slowdown was too
+    strong for a mouse.
   - it follows the game's invert-look option (per port in multiplayer, `0x2FB893 + port × 0x1C`), and the game's
     clamps and wraps still apply
   - only the player on port 1, found in the game's player list, is moved

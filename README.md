@@ -15,14 +15,19 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 ## Features
 
 ### Display
-
+- **No TV borders** - The menus and HUD fill the whole screen; the console's title-safe border is optional.
 
 ### Graphics
 
 ### Controller
 Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 
+### Keyboard and Mouse
+Rebindable keyboard and mouse controls with direct mouse aim, adjustable sensitivity and aim slowdown.
+
 ### General
+- **PC Options menu** - A PC Options box on the in-game Options screen opens a page of display, sound, mouse and keybind settings. Changes apply at once, without a restart, and are saved to `settings.toml`.
+- **Quit from the main menu** - Backspace on the main menu asks "Quit the game?".
 
 ### Miscellaneous
 - **Boot Splash** - Place a `splash.png` (or `.bmp`) beside the exe to display a splash screen at launch.

@@ -66,7 +66,7 @@ bool Local(uint8_t* base, uint32_t player) {
     return false;
 }
 
-// the game's own scale for the look rates: only in the zoom state (0x62575: by zoom, else the weapon's scale);
+// the game's own scale for the look rates, eased by [mouse] zoom_slowdown: only in the zoom state (0x62575: by zoom, else the weapon's scale);
 // walking uses unscaled rates (0x630F0)
 float Zoom(uint8_t* base, uint32_t player) {
     if (!(R8(base, player + kFlagsE4) & 0x10)) return 1;
@@ -82,6 +82,9 @@ float Zoom(uint8_t* base, uint32_t player) {
     else if (!R8(base, kNoWeaponScale) && R32(base, weapon + kWeaponKind) == 2)
         scale = RF(base, weapon + kWeaponScale);
     if (R8(base, player + kFlagsE8) & 2) scale += scale;
+    // [mouse] zoom_slowdown: 1 is the game's own slowdown, as on a controller, 0 none; between, a blend in log space,
+    // so a scope stays slower than iron sights. The default of 0.5 takes the square root: a scope's 0.17 becomes 0.41.
+    if (scale > 0 && scale < 1) scale = std::pow(scale, kbm::ZoomSlowdown());
     return scale;
 }
 

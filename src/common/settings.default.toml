@@ -1,6 +1,6 @@
 # Medal of Honor: Frontline settings.
 # The build puts this file beside MOHF.exe if none is there yet, and the game writes it again if it is missing.
-# Delete it to get the defaults back.
+# Delete it to get the defaults back. Options > PC Options in the game changes many of these and saves them here.
 
 # Display: "fullscreen", "borderless" or "windowed". Width and height 0 use the desktop resolution.
 display_mode = "borderless"
@@ -10,6 +10,7 @@ render_percent = 100           # render resolution, percent of the output height
 fps_cap = 60                   # 0 unlimited, 1 the monitor's refresh rate
 vsync = true
 anisotropic_filtering = 0      # 0 as the game asks, else 2, 4, 8 or 16
+tv_safe_area = false           # true keeps the console's 2.5% border for TVs around the menus and the HUD
 # renderer = "d3d12"           # "d3d11", "d3d12" or "vulkan"; left out, the best one for this PC is picked
 
 # Textures: images in textures\replacement\ replace the game's; dumps go to textures\dumps\ (format 0 PNG, 1 DDS)
@@ -18,6 +19,7 @@ dump_textures = false
 texture_dump_format = 0
 
 audio_output = 0               # 0 auto, 1 stereo, 2 surround, 3 mono
+master_volume = 100            # percent, everything the game plays
 join_ip = ""                   # system link: a host past the local network to look for as well
 
 # Keyboard and mouse controls. Each action takes a list of keys, any of which does it; [] leaves it unbound.
@@ -57,3 +59,4 @@ menu_back = ["Backspace"]      # B
 
 [mouse]
 sensitivity = 1.0              # look speed; the game's own invert look option applies
+zoom_slowdown = 0.5            # how much aiming slows the mouse: 0 not at all, 1 as much as the game slows a stick

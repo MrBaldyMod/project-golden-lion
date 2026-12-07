@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -25,6 +26,7 @@
 
 #include "app/app.h"
 #include "core/log.h"
+#include "pc_menu.h"
 #include "settings_default.h"  // kDefaultSettings, settings.default.toml as the build embeds it
 
 namespace kbm {
@@ -64,6 +66,9 @@ std::vector<Action> g_actions = {
     {"menu_accept", {Target::Analog, kA}},     {"menu_back", {Target::Analog, kB}},
 };
 float g_sensitivity = 1.0f;
+float g_zoom_slowdown = 0.5f;
+std::vector<std::vector<int>> g_default_keys;  // by action, from settings.default.toml
+std::mutex g_keys_lock;  // the page changes keys on the render thread, Pad reads them on the game's
 
 // key names in the settings file, compared without case
 const std::vector<std::pair<std::string, int>>& KeyNames() {
@@ -103,7 +108,7 @@ int KeyCode(const std::string& name) {
     return 0;
 }
 
-const char* KeyName(int code) {
+const char* NameOf(int code) {
     for (const auto& [n, c] : KeyNames())
         if (c == code) return n.c_str();
     return "?";
@@ -135,6 +140,7 @@ void Apply(const toml::table& t, const char* from) {
         }
     }
     if (auto s = t["mouse"]["sensitivity"].value<double>(); s && *s > 0) g_sensitivity = float(*s);
+    if (auto z = t["mouse"]["zoom_slowdown"].value<double>()) g_zoom_slowdown = std::clamp(float(*z), 0.0f, 1.0f);
 }
 
 // the defaults, once, before the settings file's keys
@@ -144,6 +150,7 @@ void Defaults() {
     done = true;
     try {
         Apply(toml::parse(kDefaultSettings), "settings.default.toml");
+        for (const Action& a : g_actions) g_default_keys.push_back(a.keys);
     } catch (const toml::parse_error& e) {
         LOGE("kbm: the built-in default settings do not parse: %s", std::string(e.description()).c_str());
     }
@@ -223,12 +230,13 @@ void Save(void* table) {
     toml::table controls;
     for (const Action& a : g_actions) {
         toml::array keys;
-        for (int k : a.keys) keys.push_back(KeyName(k));
+        for (int k : a.keys) keys.push_back(NameOf(k));
         controls.insert(a.name, std::move(keys));
     }
     auto& t = *static_cast<toml::table*>(table);
     t.insert_or_assign("controls", std::move(controls));
-    t.insert_or_assign("mouse", toml::table{{"sensitivity", double(g_sensitivity)}});
+    t.insert_or_assign("mouse", toml::table{{"sensitivity", double(g_sensitivity)},
+                                            {"zoom_slowdown", double(g_zoom_slowdown)}});
 }
 
 void Init() {
@@ -243,6 +251,53 @@ void Init() {
 }
 
 float Sensitivity() { return g_sensitivity; }
+float ZoomSlowdown() { return g_zoom_slowdown; }
+void SetSensitivity(float v) { g_sensitivity = std::clamp(v, 0.05f, 10.0f); }
+void SetZoomSlowdown(float v) { g_zoom_slowdown = std::clamp(v, 0.0f, 1.0f); }
+
+int ActionCount() { return int(g_actions.size()); }
+const char* ActionName(int action) { return g_actions[action].name; }
+std::vector<int> Keys(int action) {
+    std::lock_guard guard(g_keys_lock);
+    return g_actions[action].keys;
+}
+void SetKeys(int action, std::vector<int> keys) {
+    std::lock_guard guard(g_keys_lock);
+    g_actions[action].keys = std::move(keys);
+}
+void ResetKeys() {
+    Defaults();
+    std::lock_guard guard(g_keys_lock);
+    for (size_t i = 0; i < g_actions.size() && i < g_default_keys.size(); i++) g_actions[i].keys = g_default_keys[i];
+}
+const char* KeyName(int code) { return NameOf(code); }
+
+std::string KeysToml(int action) {
+    std::string out = "[";
+    for (int k : Keys(action)) out += (out.size() > 1 ? ", \"" : "\"") + std::string(NameOf(k)) + "\"";
+    return out + "]";
+}
+
+int KeyFromMessage(uint32_t msg, uintptr_t wp, intptr_t lp) {
+    switch (msg) {
+        case WM_KEYDOWN:
+        case WM_SYSKEYDOWN: {
+            int vk = int(wp);
+            UINT scan = (UINT(lp) >> 16) & 0xFF;
+            bool extended = (lp >> 24) & 1;
+            if (vk == VK_SHIFT) vk = int(MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX));
+            else if (vk == VK_CONTROL) vk = extended ? VK_RCONTROL : VK_LCONTROL;
+            else if (vk == VK_MENU) vk = extended ? VK_RMENU : VK_LMENU;
+            return std::strcmp(NameOf(vk), "?") ? vk : 0;
+        }
+        case WM_LBUTTONDOWN: return VK_LBUTTON;
+        case WM_RBUTTONDOWN: return VK_RBUTTON;
+        case WM_MBUTTONDOWN: return VK_MBUTTON;
+        case WM_XBUTTONDOWN: return GET_XBUTTON_WPARAM(wp) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2;
+        case WM_MOUSEWHEEL: return GET_WHEEL_DELTA_WPARAM(wp) > 0 ? kWheelUp : kWheelDown;
+    }
+    return 0;
+}
 
 void Window(void* hwnd) {
     g_hwnd = static_cast<HWND>(hwnd);
@@ -254,7 +309,11 @@ void Window(void* hwnd) {
     LOGI("kbm: keyboard and mouse on controller port 1");
 }
 
-bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t*) {
+bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
+    if (pcmenu::Message(msg, wp, lp)) {  // a key for a binding on the PC options page
+        *result = 0;
+        return true;
+    }
     switch (msg) {
         case WM_INPUT: {
             RAWINPUT raw;
@@ -294,12 +353,15 @@ bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t*) {
     return false;  // the host handles every message as well
 }
 
-void Pad(int port, input::Pad& pad) {
+namespace {
+
+void KeyboardPad(int port, input::Pad& pad) {
     if (port != 0) return;
     pad.connected = true;  // a controller is always there for the keyboard
     if (!Focused()) return;
 
     int x = 0, y = 0;
+    std::unique_lock keys_guard(g_keys_lock);
     for (const Action& a : g_actions) {
         if (!std::any_of(a.keys.begin(), a.keys.end(), Down)) continue;
         switch (a.target.kind) {
@@ -309,6 +371,7 @@ void Pad(int port, input::Pad& pad) {
             case Target::StickY: y += a.target.value; break;
         }
     }
+    keys_guard.unlock();
     x = std::clamp(x, -1, 1);
     y = std::clamp(y, -1, 1);
     if (x) pad.lx = int16_t(x * 32767);
@@ -332,6 +395,13 @@ void Pad(int port, input::Pad& pad) {
         if (rx) pad.rx = rx;
         if (ry) pad.ry = ry;
     }
+}
+
+}  // namespace
+
+void Pad(int port, input::Pad& pad) {
+    KeyboardPad(port, pad);
+    pcmenu::Pad(port, pad);  // the PC options entry and page take the menu buttons they use
 }
 
 bool TakeLook(int32_t& dx, int32_t& dy) {

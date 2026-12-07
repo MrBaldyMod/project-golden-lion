@@ -1,8 +1,13 @@
-// Hooks for default.xbe. A strong definition replaces the recompiled function at that address, for example:
-//
-// #include "xdk/hle.h"
-//
-// X86_EXTERN_FUNC(__imp__sub_00012345);
-// X86_FUNC(sub_00012345) {
-//     __imp__sub_00012345(ctx, base);  // the original
-// }
+// Hooks for default.xbe. A strong definition replaces the recompiled function at that address; __imp__sub_XXXXXXXX is
+// the original.
+#include "common/pc_menu.h"
+#include "xdk/hle.h"
+
+// the screen's title-safe rectangle (ecx = the screen object): the game keeps a 2.5% border for TVs, which shrinks
+// the front end's pictures and the HUD; the tv_safe_area setting decides (src/common/pc_menu.cpp)
+X86_EXTERN_FUNC(__imp__sub_0009AA50);
+X86_FUNC(sub_0009AA50) {
+    uint32_t screen = ctx.ecx;
+    __imp__sub_0009AA50(ctx, base);
+    pcmenu::SafeAreaComputed(screen);
+}

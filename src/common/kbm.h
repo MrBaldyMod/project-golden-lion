@@ -1,5 +1,7 @@
 #pragma once
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "core/input.h"
 
@@ -18,5 +20,20 @@ void Pad(int port, input::Pad& pad);  // keys and mouse into port 1's report
 // right stick alone
 bool TakeLook(int32_t& dx, int32_t& dy);
 float Sensitivity();  // look speed multiplier, [mouse] sensitivity
+float ZoomSlowdown();  // [mouse] zoom_slowdown: 0 aiming does not slow the mouse, 1 as much as the game slows a stick
+void SetSensitivity(float v);
+void SetZoomSlowdown(float v);
+
+// the bindings, for the PC options page (pc_menu.cpp); any thread
+int ActionCount();
+const char* ActionName(int action);  // key in [controls]
+std::vector<int> Keys(int action);
+void SetKeys(int action, std::vector<int> keys);
+void ResetKeys();  // the defaults of settings.default.toml
+const char* KeyName(int code);  // as the settings file names it, "?" for none
+// the key a window message presses, 0 for none: keys (left and right modifiers told apart), mouse buttons, the wheel
+int KeyFromMessage(uint32_t msg, uintptr_t wp, intptr_t lp);
+// the [controls] and [mouse] values as the settings file writes them, for a save that keeps the file's comments
+std::string KeysToml(int action);  // ["W", "Up"]
 
 }  // namespace kbm
