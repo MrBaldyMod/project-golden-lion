@@ -23,5 +23,7 @@ constexpr uint32_t kOutputStereo = 1;
 constexpr uint32_t kOutputSurround = 2;
 constexpr uint32_t kOutputMono = 3;
 void SetOutputMode(uint32_t mode);
+// master volume of the whole mix, 0 to 1, any thread; a change applies at once
+void SetVolume(float volume);
 
 }  // namespace audio

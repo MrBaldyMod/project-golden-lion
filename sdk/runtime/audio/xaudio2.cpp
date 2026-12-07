@@ -38,6 +38,7 @@ std::atomic<bool> g_surround{false};
 std::atomic<bool> g_mono{false};
 std::atomic<uint32_t> g_mode{kOutputAuto};
 std::atomic<bool> g_mode_changed{false};
+std::atomic<float> g_volume{1.0f};  // SetVolume, applied to each output voice as it changes
 
 // XAudio2 stops for good once its device goes (unplugged, an HDMI display changing mode)
 struct DeviceWatch : IXAudio2EngineCallback {
@@ -203,9 +204,14 @@ void Pump(Output& out, const std::function<void(float*, uint32_t)>& render) {
     constexpr uint32_t kSlots = kMaxQueued + 1;
     std::vector<float> bufs(kSlots * kFrames * kChannels);
     uint32_t depth = kMinQueued;
+    float volume = -1.0f;
     for (uint32_t n = 0;;) {
         if (g_device.lost) return;
         if (g_mode_changed.exchange(false)) ApplyMatrix(out);
+        if (float v = g_volume; v != volume) {
+            volume = v;
+            out.voice->SetVolume(v);
+        }
         XAUDIO2_VOICE_STATE st;
         out.voice->GetState(&st, XAUDIO2_VOICE_NOSAMPLESPLAYED);
         // a starved voice crackles: queue one buffer more each time, up to kMaxQueued
@@ -236,6 +242,8 @@ bool IsMono() { return g_mono; }
 void SetOutputMode(uint32_t mode) {
     if (g_mode.exchange(mode) != mode) g_mode_changed = true;
 }
+
+void SetVolume(float volume) { g_volume = volume < 0 ? 0.0f : volume > 1 ? 1.0f : volume; }
 
 void StartOutput(std::function<void(float*, uint32_t)> render) {
     std::promise<void> opened;
