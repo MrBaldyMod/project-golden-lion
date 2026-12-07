@@ -31,6 +31,7 @@
 #include "core/log.h"
 #include "kbm.h"
 #include "kernel/kernel.h"
+#include "menu_mouse.h"
 
 namespace pcmenu {
 
@@ -598,6 +599,26 @@ void PageInput(uint32_t pressed) {
     g_scroll = std::clamp(g_scroll, g_row - g_visible_rows + 1, g_row);
 }
 
+// ---- the mouse ----
+
+// what the page and the quit question drew where, for the pointer (render thread, under g_lock)
+enum HitKind { kHitTab, kHitRow, kHitLess, kHitMore, kHitBar, kHitSelect, kHitBack, kHitScrollUp, kHitScrollDown,
+               kHitYes, kHitNo };
+struct Hit {
+    ImVec2 a, b;
+    HitKind kind;
+    int index = 0;
+    bool Contains(float x, float y) const { return x >= a.x && x < b.x && y >= a.y && y < b.y; }
+};
+std::vector<Hit> g_hits;
+
+const Hit* HitAt(float x, float y) {
+    const Hit* found = nullptr;
+    for (const Hit& h : g_hits)  // the last drawn wins: arrows and bars lie on their row
+        if (h.Contains(x, y)) found = &h;
+    return found;
+}
+
 // ---- drawing ----
 
 ImFont* g_font = nullptr;  // the page's, large; drawn at any size
@@ -690,6 +711,7 @@ void DrawEntry(ImDrawList* dl, const Frame& f, bool selected) {
 
 void DrawPage(ImDrawList* dl, const Frame& f) {
     std::vector<Row> rows = Rows(g_tab);
+    g_hits.clear();
     float u = f.h / 448.0f;  // one shell unit
     dl->AddRectFilled({f.x, f.y}, {f.x + f.w, f.y + f.h}, Rgba(0, 0, 0, 205));
     float pw = std::min(f.w * 0.86f, f.h * 1.25f), ph = f.h * 0.84f;
@@ -721,6 +743,7 @@ void DrawPage(ImDrawList* dl, const Frame& f) {
             }
         }
         TextC(dl, 19 * u, c, sel ? kWhite : kGrey, kTabs[i]);
+        g_hits.push_back({{c.x - tw / 2, ty - 16 * u}, {c.x + tw / 2, ty + 20 * u}, kHitTab, i});
     }
 
     // rows
@@ -745,6 +768,7 @@ void DrawPage(ImDrawList* dl, const Frame& f) {
             dl->AddRectFilled({p0.x + pad - 8 * u, y}, {p0.x + pad - 5 * u, y + rh - 3 * u}, kGold);
         }
         float cy = y + (rh - 3 * u) / 2, size = 17 * u;
+        g_hits.push_back({{p0.x + pad - 8 * u, y}, {p1.x - pad + 8 * u, y + rh - 3 * u}, kHitRow, i});
         ImVec2 ls = TextSize(size, r.label.c_str());
         Text(dl, size, {p0.x + pad + 4 * u, cy - ls.y / 2}, focus ? kWhite : Rgba(206, 200, 186), r.label.c_str());
         std::string v = r.value ? r.value() : std::string();
@@ -755,17 +779,28 @@ void DrawPage(ImDrawList* dl, const Frame& f) {
             dl->AddRectFilled({bx0, cy - 3 * u}, {bx1, cy + 3 * u}, Rgba(60, 56, 48));
             dl->AddRectFilled({bx0, cy - 3 * u}, {bx0 + bw * r.fill(), cy + 3 * u}, focus ? kGold : kGoldDim);
             dl->AddCircleFilled({bx0 + bw * r.fill(), cy}, 5 * u, focus ? kWhite : kGrey);
+            g_hits.push_back({{bx0, y}, {bx1, y + rh - 3 * u}, kHitBar, i});
         }
         bool capturing = g_tab == 3 && g_capture == i;
         Text(dl, size, {right - vs.x, cy - vs.y / 2}, capturing ? kGold : focus ? kWhite : kGrey, v.c_str());
         if (focus && r.change) {
-            Arrow(dl, {right - vs.x - (r.fill ? 186 * u : 12 * u), cy}, 4.5f * u, -1, kGold);
+            float lx = right - vs.x - (r.fill ? 186 * u : 12 * u);
+            Arrow(dl, {lx, cy}, 4.5f * u, -1, kGold);
             Arrow(dl, {vx - 4 * u, cy}, 4.5f * u, 1, kGold);
+            g_hits.push_back({{lx - 10 * u, y}, {lx + 8 * u, y + rh - 3 * u}, kHitLess, i});
+            g_hits.push_back({{vx - 12 * u, y}, {vx + 8 * u, y + rh - 3 * u}, kHitMore, i});
         }
     }
     dl->PopClipRect();
-    if (first > 0) Arrow(dl, {(p0.x + p1.x) / 2, ry - 6 * u}, 4 * u, -2, kGoldDim);
-    if (last < int(rows.size())) Arrow(dl, {(p0.x + p1.x) / 2, rows_end - 1 * u}, 4 * u, 2, kGoldDim);
+    if (first > 0) {
+        Arrow(dl, {(p0.x + p1.x) / 2, ry - 6 * u}, 4 * u, -2, kGoldDim);
+        g_hits.push_back({{(p0.x + p1.x) / 2 - 20 * u, ry - 12 * u}, {(p0.x + p1.x) / 2 + 20 * u, ry - 1 * u}, kHitScrollUp});
+    }
+    if (last < int(rows.size())) {
+        Arrow(dl, {(p0.x + p1.x) / 2, rows_end - 1 * u}, 4 * u, 2, kGoldDim);
+        g_hits.push_back({{(p0.x + p1.x) / 2 - 20 * u, rows_end - 6 * u}, {(p0.x + p1.x) / 2 + 20 * u, rows_end + 5 * u},
+                          kHitScrollDown});
+    }
 
     // the focused row's note
     dl->AddLine({p0.x + pad, hy - 8 * u}, {p1.x - pad, hy - 8 * u}, kGoldDim, 1.0f * u);
@@ -777,7 +812,8 @@ void DrawPage(ImDrawList* dl, const Frame& f) {
 
     // the buttons, as the game's menus show them
     float fy = p1.y - 20 * u, fs = 15 * u, x = p0.x + pad;
-    auto hint = [&](int arrows, const char* key, const char* what) {
+    auto hint = [&](int arrows, const char* key, const char* what, HitKind kind = kHitRow) {
+        float x0 = x;
         if (arrows == 1) {
             Arrow(dl, {x + 5 * u, fy - 4 * u}, 4 * u, -2, kGold);
             Arrow(dl, {x + 5 * u, fy + 5 * u}, 4 * u, 2, kGold);
@@ -794,12 +830,13 @@ void DrawPage(ImDrawList* dl, const Frame& f) {
         }
         ImVec2 s = TextSize(fs, what);
         Text(dl, fs, {x, fy - s.y / 2}, kWhite, what);
+        if (kind != kHitRow) g_hits.push_back({{x0 - 4 * u, fy - 11 * u}, {x + s.x + 6 * u, fy + 11 * u}, kind});
         x += s.x + 22 * u;
     };
     hint(1, nullptr, "BROWSE");
     hint(2, nullptr, "CHANGE");
-    hint(0, "ENTER", "SELECT");
-    hint(0, "ESC", "GO BACK");
+    hint(0, "ENTER", "SELECT", kHitSelect);
+    hint(0, "ESC", "GO BACK", kHitBack);
 }
 
 }  // namespace
@@ -840,10 +877,12 @@ void DrawQuit(ImDrawList* dl, const Frame& f) {
     dl->AddRect({p0.x + 5 * u, p0.y + 5 * u}, {p1.x - 5 * u, p1.y - 5 * u}, kGoldDim, 0, 0, 1.0f * u);
     TextC(dl, 26 * u, {c.x, p0.y + 36 * u}, kWhite, "Quit the game?");
     const char* names[] = {"Yes", "No"};
+    g_hits.clear();
     for (int i = 0; i < 2; i++) {
         bool sel = (i == 0) == g_quit_yes;
         ImVec2 bc{c.x + (i == 0 ? -55 : 55) * u, p1.y - 34 * u};
         ImVec2 b0{bc.x - 40 * u, bc.y - 15 * u}, b1{bc.x + 40 * u, bc.y + 15 * u};
+        g_hits.push_back({b0, b1, i == 0 ? kHitYes : kHitNo});
         if (sel) {
             float pulse = 0.8f + 0.2f * std::sin(float(ImGui::GetTime()) * 4.0f);
             dl->AddRectFilled(b0, b1, Rgba(206, 170, 96, int(80 * pulse)), 3 * u);
@@ -855,6 +894,92 @@ void DrawQuit(ImDrawList* dl, const Frame& f) {
     }
 }
 
+namespace {
+
+// a slider row to the value nearest a point along its bar (0 to 1)
+void SetFill(const Row& r, float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    for (int n = 0; n < 200; n++) {
+        float before = r.fill();
+        int dir = t > before ? 1 : -1;
+        r.change(dir);
+        float after = r.fill();
+        if (after == before) break;  // at an end
+        if ((dir > 0 && after >= t) || (dir < 0 && after <= t)) {
+            if (std::abs(before - t) < std::abs(after - t)) r.change(-dir);  // the nearer of the two
+            break;
+        }
+    }
+}
+
+// the pointer on the page and the quit question (render thread, under g_lock): hovering focuses a row or a button,
+// a left click acts as Enter on it (or on an arrow, a slider's bar, a tab, the SELECT and GO BACK hints), a right
+// click goes back, the wheel browses
+void Mouse() {
+    float x = 0, y = 0;
+    bool have = menumouse::Pointer(x, y);
+    bool moved = menumouse::Moved();
+    int left = menumouse::TakeLeftClicks(), right = menumouse::TakeRightClicks(), wheel = menumouse::TakeWheel();
+    if (g_capture >= 0) return;  // a key is being bound: the buttons are keys then (Message)
+    const Hit* hit = have ? HitAt(x, y) : nullptr;
+    if (g_quit) {
+        if (hit && moved && (hit->kind == kHitYes || hit->kind == kHitNo)) g_quit_yes = hit->kind == kHitYes;
+        if (left && hit && hit->kind == kHitYes) {
+            LOGR("pc menu: quit from the main menu");
+            PostMessageW(static_cast<HWND>(app::Window()), WM_CLOSE, 0, 0);
+        } else if ((left && hit && hit->kind == kHitNo) || right) {
+            g_quit = false;
+        }
+        return;
+    }
+    if (!g_open) return;
+    std::vector<Row> rows = Rows(g_tab);
+    bool on_row = hit && hit->kind >= kHitRow && hit->kind <= kHitBar && hit->index < int(rows.size());
+    if (hit && moved) {
+        if (hit->kind == kHitTab) g_row = -1;
+        else if (on_row) g_row = hit->index;
+    }
+    if (left && hit) {
+        const Row* r = on_row ? &rows[size_t(hit->index)] : nullptr;
+        if (r) g_row = hit->index;
+        switch (hit->kind) {
+            case kHitTab:
+                g_tab = hit->index;
+                g_row = -1;
+                g_scroll = 0;
+                break;
+            case kHitLess:
+            case kHitMore:
+                if (r && r->change) r->change(hit->kind == kHitLess ? -1 : 1);
+                break;
+            case kHitBar:
+                if (r && r->fill && r->change) SetFill(*r, (x - hit->a.x) / std::max(hit->b.x - hit->a.x, 1.0f));
+                break;
+            case kHitRow:
+            case kHitSelect:
+                PageInput(kAccept);
+                break;
+            case kHitBack:
+                Close();
+                return;
+            case kHitScrollUp:
+            case kHitScrollDown:
+                g_scroll += hit->kind == kHitScrollUp ? -1 : 1;
+                g_row = std::clamp(g_row, g_scroll, g_scroll + g_visible_rows - 1);
+                break;
+            default:
+                break;
+        }
+    }
+    if (right) {
+        Close();
+        return;
+    }
+    for (; wheel != 0; wheel += wheel > 0 ? -1 : 1) PageInput(wheel > 0 ? kUp : kDown);
+}
+
+}  // namespace
+
 void Ui() {
     std::lock_guard guard(g_lock);
     if (!kernel::g_base) return;
@@ -863,6 +988,35 @@ void Ui() {
     if (g_quit) DrawQuit(dl, f);
     else if (g_open) DrawPage(dl, f);
     else if (g_on_options) DrawEntry(dl, f, g_selected);
+    if (g_quit || g_open) Mouse();
+}
+
+uint32_t ScreenObject() { return g_screen; }
+bool Overlay() { return g_open || g_quit; }
+const float* BoxRect() { return kBox; }
+bool BoxSelected() { return g_selected; }
+
+void SelectBox(bool on) {
+    std::lock_guard guard(g_lock);
+    if (on && !g_on_options) return;
+    g_selected = on;
+}
+
+void OpenPage() {
+    std::lock_guard guard(g_lock);
+    if (!g_on_options) return;
+    g_selected = true;
+    g_open = true;
+    g_tab = 0;
+    g_row = -1;
+    g_scroll = 0;
+    g_changed = false;
+}
+
+void AskQuit() {
+    std::lock_guard guard(g_lock);
+    g_quit = true;
+    g_quit_yes = false;
 }
 
 void Pad(int port, input::Pad& pad) {

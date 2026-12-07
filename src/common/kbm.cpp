@@ -2,7 +2,7 @@
 // The keys are read while the game window has focus; each action's keys come from [controls] in settings.toml, over
 // the defaults in settings.default.toml. The mouse, from raw input while the cursor is captured (on focus
 // or a click in the window; Alt+Tab releases it), turns the player through the look hooks (mouse_look.cpp) in play,
-// and moves the right stick elsewhere.
+// is the pointer in menus (menu_mouse.cpp), and moves the right stick elsewhere.
 #include "kbm.h"
 
 #define NOMINMAX
@@ -26,6 +26,7 @@
 
 #include "app/app.h"
 #include "core/log.h"
+#include "menu_mouse.h"
 #include "pc_menu.h"
 #include "settings_default.h"  // kDefaultSettings, settings.default.toml as the build embeds it
 
@@ -192,6 +193,10 @@ double Seconds(int64_t ticks) {
 }
 
 bool Focused() { return g_hwnd && GetForegroundWindow() == g_hwnd; }
+bool MouseKey(int key) {
+    return key == VK_LBUTTON || key == VK_RBUTTON || key == VK_MBUTTON || key == VK_XBUTTON1 || key == VK_XBUTTON2 ||
+           key == kWheelUp || key == kWheelDown;
+}
 bool Down(int key) {
     if (key == kWheelUp) return Now() < g_wheel_up_until;
     if (key == kWheelDown) return Now() < g_wheel_down_until;
@@ -324,6 +329,7 @@ bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* resu
         *result = 0;
         return true;
     }
+    menumouse::Message(msg, wp, lp, g_captured);  // the pointer in menus: clicks, the wheel, keys
     switch (msg) {
         case WM_INPUT: {
             RAWINPUT raw;
@@ -372,9 +378,13 @@ void KeyboardPad(int port, input::Pad& pad) {
     if (!Focused()) return;
 
     int x = 0, y = 0;
+    // in a menu the mouse is the pointer (menu_mouse.cpp): its buttons and wheel press nothing, nor does it move the
+    // right stick
+    bool pointer = menumouse::Active();
+    auto down = [pointer](int key) { return !(pointer && MouseKey(key)) && Down(key); };
     std::unique_lock keys_guard(g_keys_lock);
     for (const Action& a : g_actions) {
-        if (!std::any_of(a.keys.begin(), a.keys.end(), Down)) continue;
+        if (!std::any_of(a.keys.begin(), a.keys.end(), down)) continue;
         switch (a.target.kind) {
             case Target::Button: pad.buttons |= uint16_t(a.target.value); break;
             case Target::Analog: pad.analog[a.target.value] = 0xFF; break;
@@ -401,8 +411,8 @@ void KeyboardPad(int port, input::Pad& pad) {
         if (dt >= kSampleSeconds) {
             double dx = g_dx.exchange(0), dy = g_dy.exchange(0);
             bool look = Seconds(now - g_look_taken) < kLookIdleSeconds;  // in play the hooks turn the player instead
-            rx = g_captured && !look ? Stick(dx / dt) : 0;
-            ry = g_captured && !look ? Stick(-dy / dt) : 0;  // mouse y grows downwards, the stick's upwards
+            rx = g_captured && !look && !pointer ? Stick(dx / dt) : 0;
+            ry = g_captured && !look && !pointer ? Stick(-dy / dt) : 0;  // mouse y grows down, the stick's up
             last = now;
         }
         if (rx) pad.rx = rx;

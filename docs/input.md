@@ -33,7 +33,10 @@ without one; a real controller on that port still works.
   - it follows the game's invert-look option (per port in multiplayer, `0x2FB893 + port × 0x1C`), and the game's
     clamps and wraps still apply
   - only the player on port 1, found in the game's player list, is moved
-- Elsewhere (menus, pause), the mouse moves the right stick instead. The hooks own the mouse while they run, and lose
+- In the front end and on the pause screen the mouse is a pointer (`src/common/menu_mouse.cpp`, `docs/menu_mouse.md`):
+  hover highlights, left click selects, right click goes back, the wheel browses. While it is up, the mouse bindings
+  in `[controls]` are ignored.
+- Elsewhere, the mouse moves the right stick instead. The hooks own the mouse while they run, and lose
   it after 0.25 s without a call; counts gathered meanwhile are dropped.
 - The mouse is read from raw input while the cursor is captured. It is captured on focus or a click in the window,
   and released on Alt+Tab.

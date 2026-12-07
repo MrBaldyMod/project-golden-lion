@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "common/kbm.h"
+#include "common/menu_mouse.h"
 #include "common/pc_menu.h"
 #include "xdk/hle.h"
 
@@ -15,6 +16,40 @@ X86_FUNC(sub_0009AA50) {
     uint32_t screen = ctx.ecx;
     __imp__sub_0009AA50(ctx, base);
     pcmenu::SafeAreaComputed(screen);
+}
+
+// The mouse in menus (src/common/menu_mouse.cpp, docs/menu_mouse.md).
+// IStudio's input for a frame (thiscall, ecx = the IStudio): the controllers' buttons to studio events, then the
+// pointer's own events for the same studio
+X86_EXTERN_FUNC(__imp__sub_00051690);
+X86_FUNC(sub_00051690) {
+    uint32_t studio = ctx.ecx;
+    __imp__sub_00051690(ctx, base);
+    menumouse::StudioInput(ctx, studio);
+}
+
+// the studio's transform callback (action, transform), cdecl: 1 begins a control's drawing, 2 ends it; the pointer
+// learns which control the text it prints belongs to
+X86_EXTERN_FUNC(__imp__sub_00051C10);
+X86_FUNC(sub_00051C10) {
+    uint32_t action, transform;
+    std::memcpy(&action, base + ctx.esp + 4, 4);
+    std::memcpy(&transform, base + ctx.esp + 8, 4);
+    menumouse::Transform(action, transform);
+    __imp__sub_00051C10(ctx, base);
+}
+
+// a font prints a string (thiscall, ecx = the font; x, y, text): where menu text lands on the screen
+X86_EXTERN_FUNC(__imp__sub_00045AC0);
+X86_FUNC(sub_00045AC0) {
+    float x, y;
+    uint32_t font = ctx.ecx, text;
+    std::memcpy(&x, base + ctx.esp + 4, 4);
+    std::memcpy(&y, base + ctx.esp + 8, 4);
+    std::memcpy(&text, base + ctx.esp + 12, 4);
+    menumouse::TextPrinted(ctx, font, x, y, text);
+    ctx.ecx = font;
+    __imp__sub_00045AC0(ctx, base);
 }
 
 // Automatic weapons fire again at once on a new pull of the trigger (docs/input.md, "Firing"). The player's script

@@ -57,6 +57,10 @@ whole screen).
   into the settings. Up and Down browse, Left and Right change a value (held, they repeat), Enter selects,
   Backspace or Escape leaves. The arrows, Enter, Backspace and Escape always work on the page, whatever they are
   bound to. A controller works too (d-pad or left stick, A, B, Start).
+- The mouse (`docs/menu_mouse.md`): hovering a tab or row focuses it. Clicking a tab switches to it, clicking a row is
+  Enter, and clicking its arrows changes the value. Clicking a slider's bar sets the value there. SELECT and GO BACK
+  and the scroll arrows can be clicked too. The wheel browses and a right click leaves. On the quit question,
+  hovering picks Yes or No and a click answers.
 - Every change applies at once. Leaving the page writes the changed values into `settings.toml`, in place: other
   lines and comments stay, a missing key is added after its table's last key.
 

@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "kbm.h"
+#include "menu_mouse.h"
 #include "pc_menu.h"
 #if MOHF_DEV
 #include "dev/dev.h"  // local dev tools, only in the dev build (src/dev/ is git-ignored)
@@ -13,12 +14,20 @@ bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* resu
 #endif
     return kbm::Message(hwnd, msg, wp, lp, result);
 }
-// ImGui drawing each frame: the PC options entry and page, then the dev overlay (dev build only)
+// each port's report: the keyboard and mouse into port 1; in the dev build a dev tool may hold the keyboard
+void Pad(int port, input::Pad& pad) {
+#if MOHF_DEV
+    if (dev::Pad(port, pad)) return;
+#endif
+    kbm::Pad(port, pad);
+}
+// ImGui drawing each frame: the PC options entry and page, the dev overlay (dev build only), then the menu pointer
 void Ui(double fps) {
     pcmenu::Ui();
 #if MOHF_DEV
     dev::Ui(fps);
 #endif
+    menumouse::Ui();
 }
 }  // namespace
 
@@ -47,6 +56,6 @@ const app::GameInfo app::kGame = {
     },
     .message = Message,                   // window messages first; true takes one
     .ui = Ui,                             // ImGui drawing each frame
-    .pad = kbm::Pad,                      // keyboard and mouse into port 1
+    .pad = Pad,                           // keyboard and mouse into port 1
     .rumble = nullptr,                    // changes a rumble before it is set
 };
