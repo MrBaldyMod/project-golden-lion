@@ -20,4 +20,13 @@ bool Message(uint32_t msg, uintptr_t wp, intptr_t lp);
 // the game set its screen's title-safe rectangle (0x9AA50, ecx = the screen): put the setting's in its place
 void SafeAreaComputed(uint32_t screen);
 
+// for the menu pointer (menu_mouse.cpp)
+uint32_t ScreenObject();  // the game's screen object, 0 until it is set up
+bool Overlay();           // the PC options page or the quit question is up: they take the mouse themselves
+const float* BoxRect();   // the PC box on the Options screen, in the shell's 640 x 448 space (left, top, right, bottom)
+bool BoxSelected();       // game thread: the PC box is highlighted
+void SelectBox(bool on);  // game thread: on while the Controller box is highlighted, as Right from it does
+void OpenPage();          // game thread: Enter on the PC box
+void AskQuit();           // game thread: Back on the main menu
+
 }  // namespace pcmenu

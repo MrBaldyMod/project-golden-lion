@@ -25,6 +25,8 @@ Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 ### Keyboard and Mouse
 Rebindable keyboard and mouse controls with direct mouse aim, adjustable sensitivity and aim slowdown.
 
+- **Mouse in the menus** - A pointer in the main menu, the mission log and the pause screen. Hover to select, click to enter, right-click to go back, and use the wheel to scroll. The pointer hides in play, during movies and while you use the keyboard. The PC Options page works with the mouse too.
+
 ### General
 - **PC Options menu** - A PC Options box on the in-game Options screen opens a page of display, sound, mouse and keybind settings. Changes apply at once, without a restart, and are saved to `settings.toml`.
 - **Quit from the main menu** - Backspace on the main menu
