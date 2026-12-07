@@ -1,5 +1,10 @@
 // Hooks for default.xbe. A strong definition replaces the recompiled function at that address; __imp__sub_XXXXXXXX is
 // the original.
+#include <algorithm>
+#include <cstring>
+#include <vector>
+
+#include "common/kbm.h"
 #include "common/pc_menu.h"
 #include "xdk/hle.h"
 
@@ -10,4 +15,186 @@ X86_FUNC(sub_0009AA50) {
     uint32_t screen = ctx.ecx;
     __imp__sub_0009AA50(ctx, base);
     pcmenu::SafeAreaComputed(screen);
+}
+
+// Automatic weapons fire again at once on a new pull of the trigger (docs/input.md, "Firing"). The player's script
+// (level data, class "player") leaves its firing state 8 only after the fire animation's end (script event 26).
+// While the trigger is held, each "weapon ready" event (21) re-enters state 8, which starts the fire animation again
+// from its first frame and fires. Pulled again after a release, the trigger only sets the script's "held" flag, and the
+// shot waits for the old animation to end. So on a new pull, when the weapon is ready again (its refire timer has run
+// out), send the script the event 21 a held trigger would have had: state 8 is entered afresh, the fire animation
+// restarts from the beginning, and the weapon's own timer still sets the rate of fire.
+namespace {
+
+constexpr uint32_t kBSObjectTriggerEvent = 0x2E850;  // (object, event, data, sender, immediate), cdecl
+constexpr uint32_t kEventFire = 16, kEventWeaponReady = 21, kEventRelease = 148;
+constexpr uint32_t kEventNextWeapon = 18, kEventPrevWeapon = 19;  // actions 0x13 / 0x14 (0x63B2B)
+constexpr uint16_t kStateFiring = 8;
+constexpr uint32_t kPlayers = 0x2FC188 + 8, kPlayerCount = 0x147C94;
+// player
+constexpr uint32_t kScript = 0x3E0;       // its script object: +4 threads (0x20 each), thread +0x1C the state
+constexpr uint32_t kFlagsE6 = 0x4E6;      // 1: on a mounted gun, 2: looking through a scope
+constexpr uint32_t kPort = 0x750;         // controller port
+constexpr uint32_t kWeaponIndex = 0x568;  // -1 for none
+constexpr uint32_t kWeapons = 0x56C;      // player weapon objects; +0x34F4 the weapon
+// weapon
+constexpr uint32_t kLoaded = 0x2D2;     // int16, rounds in the clip
+constexpr uint32_t kFireTimer = 0x2D4;  // counts down to the next shot
+constexpr uint32_t kWeaponFlags = 0x2EC;  // 1: reloading
+constexpr uint32_t kWeaponType = 0x2E4;   // 20 Thompson, 21 MP40, 24 StG 44, 25 BAR
+
+template <typename T> T Read(uint8_t* base, uint32_t va) {
+    T v;
+    std::memcpy(&v, base + va, sizeof v);
+    return v;
+}
+
+template <typename T> void Write(uint8_t* base, uint32_t va, T v) { std::memcpy(base + va, &v, sizeof v); }
+
+bool g_released[4] = {true, true, true, true};  // by player slot: the last trigger event was a release
+
+// the player list's slot whose script object this is, or -1
+int PlayerOf(uint8_t* base, uint32_t object, uint32_t& player) {
+    uint32_t count = std::min(Read<uint32_t>(base, kPlayerCount), 4u);
+    for (uint32_t i = 0; i < count; i++) {
+        player = Read<uint32_t>(base, kPlayers + i * 4);
+        if (player && Read<uint32_t>(base, player + kScript) == object) return int(i);
+    }
+    return -1;
+}
+
+bool Automatic(uint32_t type) { return type == 20 || type == 21 || type == 24 || type == 25; }
+
+// the weapon is an automatic one in hand, loaded and ready to fire, and the script is in its firing state
+bool ReadyToRefire(uint8_t* base, uint32_t player, uint32_t object) {
+    if (Read<uint8_t>(base, player + kFlagsE6) & 1) return false;
+    int32_t index = Read<int32_t>(base, player + kWeaponIndex);
+    if (index < 0 || index >= 45) return false;
+    uint32_t held = Read<uint32_t>(base, player + kWeapons + uint32_t(index) * 4);
+    uint32_t weapon = held ? Read<uint32_t>(base, held + 0x34F4) : 0;
+    if (!weapon || !Automatic(Read<uint32_t>(base, weapon + kWeaponType))) return false;
+    if (Read<int16_t>(base, weapon + kLoaded) <= 0 || (Read<uint8_t>(base, weapon + kWeaponFlags) & 1)) return false;
+    if (Read<float>(base, weapon + kFireTimer) > 0.0f) return false;  // the weapon sends event 21 itself when it runs out
+    uint32_t threads = Read<uint32_t>(base, object + 4);
+    return threads && Read<uint16_t>(base, threads + 0x1C) == kStateFiring;
+}
+
+// Weapon keys (docs/input.md, "Weapon keys"): a key per category selects its weapon. The player's weapon slots are
+// their weapon types (0x5C850 CycleWeapon walks the 45 slots at +0x56C; GetPlayerAmmo indexes them by type). The
+// switch goes the way the wheel's does, so the script's put-away and draw animations play: the key sends the script
+// next weapon (18), which leads to state 13 calling CycleWeapon(1, -1), and the CycleWeapon override below makes
+// that call take the chosen slot instead of the next one.
+constexpr uint32_t kCycleWeaponSlots = 45;
+constexpr uint32_t kSelectable = 0x3556;  // player weapon flags, 4: selectable (0x64EE0); grenades by their rounds
+constexpr uint32_t kReserve = 0x2D0;      // int16, the weapon's rounds past the clip
+constexpr uint16_t kStateSwitchFirst = 11, kStateSwitchLast = 13;  // put away (11, 12), draw (13)
+// by category, in the order a second press goes through them; slot 37 (a scripted item) is in none
+const std::vector<int> kCategories[4] = {
+    {14, 15, 16, 20, 21, 24, 25, 29},  // M1 Garand, Springfield, Gewehr 43, Thompson, MP40, StG 44, BAR, shotgun
+    {6, 7, 8, 5},                      // Colt .45, Walther P38, silenced pistol, Liberator
+    {30, 32, 36, 35},                  // bazooka, Panzerschreck, pebble, ham bone
+    {33, 34},                          // grenades
+};
+
+struct Pending {
+    uint32_t player = 0;
+    int slot = -1;   // the slot CycleWeapon is to take
+    int frames = 0;  // since the key; dropped when the script did not start the switch
+} g_pending;
+int g_last[4] = {-1, -1, -1, -1};  // the local player's last weapon of each category
+
+bool Selectable(uint8_t* base, uint32_t player, int slot) {
+    uint32_t held = Read<uint32_t>(base, player + kWeapons + uint32_t(slot) * 4);
+    uint32_t weapon = held ? Read<uint32_t>(base, held + 0x34F4) : 0;
+    if (!weapon) return false;
+    uint32_t type = Read<uint32_t>(base, weapon + kWeaponType);
+    if (type == 33 || type == 34)  // grenades
+        return Read<int16_t>(base, weapon + kLoaded) + Read<int16_t>(base, weapon + kReserve) != 0;
+    return (Read<uint8_t>(base, held + kSelectable) & 4) != 0;
+}
+
+int CategoryOf(int slot) {
+    for (int c = 0; c < 4; c++)
+        if (std::find(kCategories[c].begin(), kCategories[c].end(), slot) != kCategories[c].end()) return c;
+    return -1;
+}
+
+// the slot a category's key takes: from one of its weapons the next one of it, else the one last held, else the first
+int Choose(uint8_t* base, uint32_t player, int category, int current) {
+    const std::vector<int>& slots = kCategories[category];
+    int n = int(slots.size());
+    auto at = std::find(slots.begin(), slots.end(), current);
+    if (at != slots.end()) {
+        int i = int(at - slots.begin());
+        for (int k = 1; k < n; k++)
+            if (Selectable(base, player, slots[(i + k) % n])) return slots[(i + k) % n];
+        return -1;
+    }
+    if (g_last[category] >= 0 && Selectable(base, player, g_last[category])) return g_last[category];
+    for (int slot : slots)
+        if (Selectable(base, player, slot)) return slot;
+    return -1;
+}
+
+// each frame of the local player's script (its trigger events, 16 or 148): the weapon keys
+void WeaponKeys(X86Context& ctx, uint8_t* base, uint32_t player, uint32_t object) {
+    if (Read<uint32_t>(base, player + kPort) != 0) return;  // the keyboard is port 1
+    int category = kbm::TakeWeaponCategory() - 1;  // every frame, so that it sees each press once
+    int current = Read<int32_t>(base, player + kWeaponIndex);
+    if (current >= 0 && current < int(kCycleWeaponSlots) && CategoryOf(current) >= 0)
+        g_last[CategoryOf(current)] = current;
+    uint32_t threads = Read<uint32_t>(base, object + 4);
+    uint16_t state = threads ? Read<uint16_t>(base, threads + 0x1C) : 0;
+    if (g_pending.slot >= 0 && ++g_pending.frames > 2 && (state < kStateSwitchFirst || state > kStateSwitchLast))
+        g_pending.slot = -1;  // the script refused the switch (busy, on a ladder, a scripted weapon)
+    if (category < 0 || (Read<uint8_t>(base, player + kFlagsE6) & 3)) return;  // none on a mounted gun or scoped
+    int slot = Choose(base, player, category, current);
+    if (slot < 0 || slot == current) return;
+    g_pending = {player, slot, 0};
+    ::kernel::CallGuest(ctx, kBSObjectTriggerEvent, {object, kEventNextWeapon, 0, 0, 0});  // as the game sends it
+}
+
+}  // namespace
+
+// CycleWeapon(direction, only slot or -1), thiscall: a pending weapon key takes the next-weapon cycle to its slot
+X86_EXTERN_FUNC(__imp__sub_0005C850);
+X86_FUNC(sub_0005C850) {
+    if (g_pending.slot >= 0 && ctx.ecx == g_pending.player && Read<int32_t>(base, ctx.esp + 8) < 0) {
+        static bool told;
+        if (!told) {
+            told = true;
+            LOGI("weapon keys: switching to slot %d", g_pending.slot);
+        }
+        Write<int32_t>(base, ctx.esp + 8, g_pending.slot);
+        g_pending.slot = -1;
+    }
+    __imp__sub_0005C850(ctx, base);
+}
+
+X86_EXTERN_FUNC(__imp__sub_0002E850);
+X86_FUNC(sub_0002E850) {
+    uint32_t object = Read<uint32_t>(base, ctx.esp + 4);
+    uint32_t event = Read<uint16_t>(base, ctx.esp + 8);
+    uint32_t player = 0;
+    // no weapon change while looking through a scope: the wheel zooms it then (src/common/mouse_look.cpp)
+    if ((event == kEventNextWeapon || event == kEventPrevWeapon) && PlayerOf(base, object, player) >= 0 &&
+        (Read<uint8_t>(base, player + kFlagsE6) & 2)) {
+        ::kernel::Return(ctx, 0, 0);  // not handled; cdecl, the caller pops the arguments
+        return;
+    }
+    __imp__sub_0002E850(ctx, base);
+    if (event != kEventFire && event != kEventRelease) return;
+    int i = PlayerOf(base, object, player);
+    if (i < 0) return;
+    bool pulled = event == kEventFire && g_released[i];
+    g_released[i] = event == kEventRelease;
+    if (pulled && ReadyToRefire(base, player, object)) {
+        static bool told;
+        if (!told) {
+            told = true;
+            LOGI("refire: player %d pulled the trigger again; the automatic weapon fires without waiting", i);
+        }
+        ::kernel::CallGuest(ctx, kBSObjectTriggerEvent, {object, kEventWeaponReady, 0, 0, 1});  // keeps eax
+    }
+    WeaponKeys(ctx, base, player, object);
 }

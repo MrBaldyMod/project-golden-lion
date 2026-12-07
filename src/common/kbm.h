@@ -19,10 +19,18 @@ void Pad(int port, input::Pad& pad);  // keys and mouse into port 1's report
 // mouse counts since the last call (x right, y down), for the look hooks; while these are taken the mouse leaves the
 // right stick alone
 bool TakeLook(int32_t& dx, int32_t& dy);
+// scope zoom steps since the last call from the zoom_in / zoom_out keys (+1 a press or wheel notch in, -1 out), for
+// the on-foot look hook each frame; nothing after a pause or a menu
+int TakeZoomSteps();
+// the weapon category whose key went down since the last call (1 primary, 2 pistol, 3 special, 4 grenade), 0 for
+// none, for the player script hook each frame (src/game/hooks.cpp); nothing after a pause or a menu
+int TakeWeaponCategory();
 float Sensitivity();  // look speed multiplier, [mouse] sensitivity
-float ZoomSlowdown();  // [mouse] zoom_slowdown: 0 aiming does not slow the mouse, 1 as much as the game slows a stick
+// [mouse] zoom_sensitivity: the mouse while aiming, 0 slowed as much as the game slows a stick, 1 not slowed;
+// a scope also follows its zoom (mouse_look.cpp)
+float ZoomSensitivity();
 void SetSensitivity(float v);
-void SetZoomSlowdown(float v);
+void SetZoomSensitivity(float v);
 
 // the bindings, for the PC options page (pc_menu.cpp); any thread
 int ActionCount();
