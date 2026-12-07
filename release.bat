@@ -8,6 +8,9 @@ for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -property in
 for /d %%v in ("%VSDIR%\VC\Redist\MSVC\1*") do for /d %%c in ("%%v\x64\Microsoft.VC*.CRT") do set "VCRUNTIME=%%c"
 if not exist "%VCRUNTIME%\vcruntime140.dll" (echo Visual C++ runtime not found: install Visual Studio with the C++ workload & exit /b 1)
 if not exist "%OUT%\%GAME_EXE%.exe" call build.bat || exit /b 1
+rem the local dev tools (src\dev, MOHF_DEV) never go in a release: neither the setting nor their code in the exe
+findstr /b /c:"MOHF_DEV:BOOL=ON" "%OUT%\CMakeCache.txt" >nul 2>nul && (echo %OUT% has MOHF_DEV=ON: configure it with -DMOHF_DEV=OFF and build again. & exit /b 1)
+findstr /m /c:"MOHF dev build" "%OUT%\%GAME_EXE%.exe" >nul 2>nul && (echo %OUT%\%GAME_EXE%.exe has the dev tools in it: build it again without MOHF_DEV. & exit /b 1)
 rem the configure step writes where the SDK is
 if not exist "%OUT%\sdk_dir.txt" cmake --preset release >nul || exit /b 1
 if not exist "%OUT%\sdk_dir.txt" echo %OUT%\sdk_dir.txt was not written, update the SDK. && exit /b 1

@@ -40,6 +40,10 @@ settings.toml
 /CrashDumps/
 /textures/
 
+# local dev tools and their build preset: never committed or packaged
+/src/dev/
+CMakeUserPresets.json
+
 # editors and local notes
 .vs/
 .vscode/

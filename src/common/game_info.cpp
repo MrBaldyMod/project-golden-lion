@@ -1,6 +1,26 @@
 #include "app/app.h"
 #include "kbm.h"
 #include "pc_menu.h"
+#if MOHF_DEV
+#include "dev/dev.h"  // local dev tools, only in the dev build (src/dev/ is git-ignored)
+#endif
+
+namespace {
+// window messages: the dev tools' keys first (dev build only), then the keyboard and mouse
+bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
+#if MOHF_DEV
+    if (dev::Message(hwnd, msg, wp, lp, result)) return true;
+#endif
+    return kbm::Message(hwnd, msg, wp, lp, result);
+}
+// ImGui drawing each frame: the PC options entry and page, then the dev overlay (dev build only)
+void Ui(double fps) {
+    pcmenu::Ui();
+#if MOHF_DEV
+    dev::Ui(fps);
+#endif
+}
+}  // namespace
 
 // what the runtime asks of the game; strings must be set, hooks may stay null
 const app::GameInfo app::kGame = {
@@ -25,8 +45,8 @@ const app::GameInfo app::kGame = {
         kbm::Window(hwnd);
         pcmenu::Window();
     },
-    .message = kbm::Message,              // window messages first; true takes one
-    .ui = [](double) { pcmenu::Ui(); },   // ImGui drawing each frame: the PC options entry and page
+    .message = Message,                   // window messages first; true takes one
+    .ui = Ui,                             // ImGui drawing each frame
     .pad = kbm::Pad,                      // keyboard and mouse into port 1
     .rumble = nullptr,                    // changes a rumble before it is set
 };
