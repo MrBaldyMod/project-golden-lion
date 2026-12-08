@@ -58,7 +58,7 @@ void LogTable() {
     uint32_t table = ::kernel::R32(crp + 8);
     if (!table) return;
     uint32_t n = ::kernel::R32(table + 4);
-    LOGI("decals: decal.crp has %u types (width, height, scale min-max, rotation +-)", n);
+    LOGR("decals: decal.crp has %u types (width, height, scale min-max, rotation +-)", n);
     auto f = [](uint32_t va) {
         float v;
         std::memcpy(&v, ::kernel::HostPtr(va), 4);
@@ -66,7 +66,7 @@ void LogTable() {
     };
     for (uint32_t i = 0; i < n && i < 32; i++) {
         uint32_t e = table + i * 0x30;
-        LOGI("decals:   type %2u: %.3f x %.3f, scale %.3f-%.3f, rotation %.1f", i, f(e + 0x14), f(e + 0x1C),
+        LOGR("decals:   type %2u: %.3f x %.3f, scale %.3f-%.3f, rotation %.1f", i, f(e + 0x14), f(e + 0x1C),
              f(e + 0x24), f(e + 0x2C), f(e + 0x34));
     }
 }
@@ -75,7 +75,7 @@ bool Unbatched() {
     static const bool off = [] {
         const char* v = std::getenv("MOHF_DECALS_UNBATCHED");
         bool r = v && *v && *v != '0';
-        if (r) LOGI("decals: MOHF_DECALS_UNBATCHED set, the game draws each decal on its own");
+        if (r) LOGR("decals: MOHF_DECALS_UNBATCHED set, the game draws each decal on its own");
         return r;
     }();
     return off;
@@ -119,9 +119,9 @@ void InitArray() {
         g_array = mem::AllocSystem(n * kDecal);
         if (g_array) {
             g_slots = n;
-            LOGI("decals: room for %u decals (%u KB of the system region)", n, n * kDecal / 1024);
+            LOGR("decals: room for %u decals (%u KB of the system region)", n, n * kDecal / 1024);
         } else {
-            LOGI("decals: no memory for %u decals, keeping the game's 512", n);
+            LOGR("decals: no memory for %u decals, keeping the game's 512", n);
             g_array = 0x19AAC0;
             g_slots = 512;
         }
