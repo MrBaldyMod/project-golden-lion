@@ -151,6 +151,9 @@ public:
         else if (edges_ && sp.lo < w * kLeftMargin && sp.lo + sp.hi < mid * 1.8f) screen[1] = 0.0f;
     }
 
+    // in play every frame is drawn anew: a draw may wait a frame or two for a shader made in the background
+    bool DeferShaders() override { return InPlay(); }
+
     float PresentAspect(float aspect) override {
         // a present with no draws since the last (the same frame shown again) keeps its shape
         if (draws_) {

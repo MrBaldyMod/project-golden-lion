@@ -92,6 +92,9 @@ public:
     // false: the extension never changes the uploaded vertex registers or the bound state, so the renderer keeps
     // reusing them between draws
     virtual bool Edits() const { return true; }
+    // each present: true while every frame is drawn anew (in play), so a draw whose shader or pipeline is still being
+    // made in the background (async_shaders) may be left out until it is ready rather than the frame waiting
+    virtual bool DeferShaders() { return false; }
 };
 
 inline std::unique_ptr<Extension> g_extension;
