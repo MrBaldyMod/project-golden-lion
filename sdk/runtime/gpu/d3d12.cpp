@@ -309,8 +309,8 @@ private:
     void ExpandPoints(D3D12_GRAPHICS_PIPELINE_STATE_DESC& d, bool sprite);
     float TargetScale() const;  // host pixels per console pixel of the bound target
     uint8_t* UploadVertexConstants(const State& s);
-    void UploadConstants(const State& s, const DrawShaders& sh, const PsoKey& k, const DrawTextures& stages,
-                         GuestExtent size, DrawConstants& c);
+    void UploadConstants(const State& s, const Assembled& a, const DrawShaders& sh, const PsoKey& k,
+                         const DrawTextures& stages, GuestExtent size, DrawConstants& c);
     void CaptureTextures(const State& s, const DrawTextures& stages);
     void SetTextureViewsAndSamplers(const State& s, const Assembled& a, DrawTextures& stages);
     uint32_t EnsureViewSet(const DrawTextures& stages);
@@ -470,6 +470,7 @@ private:
     std::unordered_map<uint64_t, Tex> pack_textures_;  // texture pack images by key, kept for the run
     std::unordered_map<uint64_t, ComPtr<ID3D12PipelineState>> blit_psos_;
     Extension* ext_ = nullptr;
+    bool ext_edits_ = false;  // ext_ and it may change the vertex registers or the bound state (Extension::Edits)
     // one frame capture: every draw in a text file, each target as the frame leaves it, the textures it read
     CaptureLog cap_;
     struct CapTex {
@@ -701,6 +702,7 @@ void D3D12Backend::LoadSettings() {
     scale_ = app::RenderScale(guest_h_);
     texturedumper::Update();
     ext_ = g_extension.get();
+    ext_edits_ = ext_ && ext_->Edits();
     if (ext_) {
         ext_->Settings();
         ext_->Reset(*this);
@@ -1791,10 +1793,10 @@ uint8_t* D3D12Backend::UploadVertexConstants(const State& s) {
     return vc.cpu;
 }
 
-void D3D12Backend::UploadConstants(const State& s, const DrawShaders& sh, const PsoKey& k, const DrawTextures& stages,
-                                   GuestExtent size, DrawConstants& c) {
-    // the extension edits the uploaded copy, so its draws always get their own
-    bool same = !ext_ && last_vsc_gpu_ && !std::memcmp(last_vsc_.data(), s.vsc.data(), sizeof(s.vsc));
+void D3D12Backend::UploadConstants(const State& s, const Assembled& a, const DrawShaders& sh, const PsoKey& k,
+                                   const DrawTextures& stages, GuestExtent size, DrawConstants& c) {
+    // an extension that edits the uploaded copy gets its own for each draw
+    bool same = !ext_edits_ && last_vsc_gpu_ && !std::memcmp(last_vsc_.data(), s.vsc.data(), sizeof(s.vsc));
     uint8_t* vsc = same ? nullptr : UploadVertexConstants(s);
     FillSurfaceConstants(s, size, c);
     // points: host pixels per console pixel, also keeps them off the far edge pull out of screen passes
@@ -1802,6 +1804,7 @@ void D3D12Backend::UploadConstants(const State& s, const DrawShaders& sh, const 
     FillFogConstants(s, sh.prog, c);
     FillCombinerConstants(s, c);
     if (ext_) ext_->Constants(reinterpret_cast<float(*)[4]>(vsc), c.ext, bound_rt_, k.blend ? k.src : 1);
+    if (ext_) ext_->ScreenX(s, a, reinterpret_cast<const float(*)[4]>(s.vsc.data()), bound_rt_, c.screen);
     FillDepthConstants(s, sh, k, c);
     bool reads_target = stages.rt[0] || stages.rt[1] || stages.rt[2] || stages.rt[3];
     float rt_shift = reads_target ? RenderTargetShift(s, sh, TargetScale()) : 0.0f;
@@ -2053,7 +2056,7 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t 
     k.sprite = sh.sprite;
     ID3D12PipelineState* pso = EnsurePipeline(k, sh.vs_code, sh.ps_code);
     if (!pso) return;
-    if (ext_) binds_ = {};  // the extension may set anything
+    if (ext_edits_) binds_ = {};  // the extension may set anything
     if (pso != binds_.pso) cl_->SetPipelineState(pso);
     binds_.pso = pso;
 
@@ -2061,8 +2064,8 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t 
     GuestExtent size;
     SurfaceSize(bound_rt_ ? s.rt : s.zs, size.w, size.h);
     DrawConstants c{};
-    UploadConstants(s, sh, k, stages, size, c);
-    if (ext_) binds_ = {};
+    UploadConstants(s, a, sh, k, stages, size, c);
+    if (ext_edits_) binds_ = {};
 
     if (cap_.file) {
         WriteDrawLine(cap_, s, {prim, count, bound_ds_ ? s.zs.data : 0}, k, c);
@@ -2341,6 +2344,7 @@ void D3D12Backend::BlitFrame(Target& t) {
     // 16:9 when the console reports a widescreen display, else 4:3
     bool wide = app::Widescreen();
     float aspect = wide ? 16.0f / 9.0f : 4.0f / 3.0f;
+    if (ext_) aspect = ext_->PresentAspect(aspect);
     float w = float(bb_w_);
     float h = float(bb_h_);
     float vw = std::min(w, h * aspect);

@@ -16,6 +16,7 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 
 ### Display
 - **No TV borders** - The menus and HUD fill the whole screen; the console's title-safe border is optional.
+- **Widescreen** - On a 16:9 monitor the game is shown 16:9 in play: a wider view at the same height, nothing stretched. The compass and ammo sit at the screen's sides (or in the middle, as you choose). Menus, loading screens and movies keep their 4:3 shape. Set it to 4:3 in PC Options or `settings.toml` for the console picture with bars at the sides.
 
 ### Graphics
 
@@ -33,7 +34,6 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable sensiti
 
 ## Coming Soon
 
-- Proper widescreen
 - Unlocked FPS
 - FOV
 - Movement fixes
@@ -49,7 +49,7 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable sensiti
 ### Minimum
 - **OS**
   - Windows 10 64-bit
-- **GPU** with support for Direct3D 12, Direct3D 11 or Vulkan 1.3
+- **GPU** with support for Direct3D 12
 
 ## Building
 

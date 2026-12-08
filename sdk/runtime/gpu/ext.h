@@ -18,6 +18,7 @@
 #include "gpu/state.h"
 #include "gpu/target.h"
 #include "gpu/texture.h"
+#include "gpu/vertex.h"
 
 namespace gpu {
 
@@ -79,6 +80,18 @@ public:
     virtual void Constants(float (*/*vsc*/)[4], float* /*ext*/, const Target* /*rt*/, uint32_t /*src_blend*/) {}
     // a target with range other than 1 is read, copied or presented
     virtual void Resolve(Context&, Target&) {}
+    // a draw's screen x, screen = scale, center, texture mode: console pixels drawn at center + (x - center) * scale, a
+    // vertex on the target's left or right edge kept there, and in texture mode (non zero) that vertex's first texture
+    // coordinate scaled out from 0.5 by 1 / scale instead; screen[3] non zero squeezes every vertex, edges or not. vsc
+    // the draw's vertex registers. Untouched (scale 1) draws as the console does. a: the draw's vertices, as the input
+    // assembler reads them.
+    virtual void ScreenX(const State&, const Assembled& /*a*/, const float (*/*vsc*/)[4], const Target* /*rt*/,
+                         float* /*screen*/) {}
+    // the shape (width over height) the finished frame is shown at; aspect is the renderer's own choice
+    virtual float PresentAspect(float aspect) { return aspect; }
+    // false: the extension never changes the uploaded vertex registers or the bound state, so the renderer keeps
+    // reusing them between draws
+    virtual bool Edits() const { return true; }
 };
 
 inline std::unique_ptr<Extension> g_extension;

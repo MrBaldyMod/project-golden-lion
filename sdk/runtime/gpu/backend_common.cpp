@@ -452,6 +452,7 @@ void FillSurfaceConstants(const State& s, GuestExtent size, DrawConstants& c) {
     c.misc[1] = SimpleState(s, kMAlphaTestEnable) ? float(CmpFunc(SimpleState(s, kMAlphaFunc)) - 1) : kAlphaTestAlways;
     c.misc[2] = float(CmpFunc(s.rs[kRsShadowFunc]) - 1);
     c.misc[3] = s.rs[kRsSpecularEnable] ? 1.0f : 0.0f;
+    c.screen[0] = 1;  // Extension::ScreenX: drawn as the console does unless the extension squeezes it
 }
 
 void FillCombinerConstants(const State& s, DrawConstants& c) {
