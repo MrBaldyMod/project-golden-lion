@@ -30,6 +30,7 @@
 #include "audio/audio.h"
 #include "core/log.h"
 #include "fov.h"
+#include "widescreen.h"
 #include "kbm.h"
 #include "kernel/kernel.h"
 #include "menu_mouse.h"
@@ -296,6 +297,8 @@ void SaveAll() {
         {"", "vsync", s.vsync ? "true" : "false"},
         {"", "tv_safe_area", g_tv_safe_area ? "true" : "false"},
         {"", "fov", std::to_string(fov::Degrees())},
+        {"", "widescreen", widescreen::g_enabled ? "true" : "false"},
+        {"", "hud_edges", widescreen::g_hud_edges ? "true" : "false"},
         {"", "audio_output", std::to_string(s.audio_output)},
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
@@ -425,6 +428,25 @@ std::vector<Row> Rows(int tab) {
                                 int v = std::clamp(int(fov::Degrees()) + dir * 5, int(fov::kMin), int(fov::kMax));
                                 if (uint32_t(v) == fov::g_fov) return;
                                 fov::g_fov = uint32_t(v);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Widescreen",
+                            "16:9 shows more to the sides in play, with the same height and nothing stretched; the "
+                            "HUD and menus keep their shape in the middle. 4:3 is the console's picture with bars "
+                            "at the sides. Needs a monitor or window 3:2 or wider.",
+                            [] { return std::string(widescreen::g_enabled ? "16:9" : "4:3"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(widescreen::g_enabled).store(!widescreen::g_enabled);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"HUD position",
+                            "With 16:9: Edges puts the compass and the ammo at the sides of the screen, Centre keeps "
+                            "the whole HUD in the middle, as on a 4:3 screen.",
+                            [] { return std::string(widescreen::g_hud_edges ? "Edges" : "Centre"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(widescreen::g_hud_edges).store(!widescreen::g_hud_edges);
                                 g_changed = true;
                             },
                             nullptr});
@@ -643,9 +665,8 @@ struct Frame {
 
 Frame GameFrame() {
     ImVec2 d = ImGui::GetIO().DisplaySize;
-    float aspect = app::Widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;  // as the renderers' BlitFrame
-    float w = std::min(d.x, d.y * aspect), h = w / aspect;
-    return {(d.x - w) / 2, (d.y - h) / 2, w, h};
+    widescreen::Rect r = widescreen::Picture(d.x, d.y);  // the 4:3 picture the menus are drawn in, as shown
+    return {r.x, r.y, r.w, r.h};
 }
 
 // a point in the shell's 640 x 448 space, in the window: through the game's safe rectangle when it has one

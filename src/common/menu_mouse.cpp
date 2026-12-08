@@ -36,6 +36,7 @@
 #include "core/log.h"
 #include "kernel/kernel.h"
 #include "pc_menu.h"
+#include "widescreen.h"
 
 namespace menumouse {
 
@@ -96,15 +97,10 @@ void Recentre() {
     g_warps++;
 }
 
-// the game's picture in a window of this size, as the renderers' BlitFrame places it
-struct Frame {
-    float x, y, w, h;
-};
-Frame FrameIn(float w, float h) {
-    float aspect = app::Widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
-    float fw = std::min(w, h * aspect), fh = fw / aspect;
-    return {(w - fw) / 2, (h - fh) / 2, fw, fh};
-}
+// the game's 4:3 picture in a window of this size, as the renderer shows it (on a wide frame the middle 4:3, where its
+// menus and text are drawn)
+using Frame = widescreen::Rect;
+Frame FrameIn(float w, float h) { return widescreen::Picture(w, h); }
 
 // ---- the guest ----
 

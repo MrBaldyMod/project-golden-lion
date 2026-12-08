@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "common/fov.h"
+#include "common/widescreen.h"
 #include "common/kbm.h"
 #include "common/menu_mouse.h"
 #include "common/pc_menu.h"
@@ -308,25 +309,83 @@ X86_FUNC(sub_0002E850) {
 // player's +0x538: by the player update (0x64171) and the camera loop (0x44287, the vertical halved in split screen),
 // and for the main camera 0x2FBEA0 from player 1's (0x4436C). Only those calls take the fov setting; the vertical
 // keeps the game's own proportion to the horizontal (in tangents).
+// Widescreen (src/common/widescreen.cpp, docs/widescreen.md): every call (those and the level start's resets) then
+// has its horizontal tangent widened to the shown frame, the vertical kept. The projection (0x42A20 -> 0x53A80) and
+// the view frustum (0x42A80) are built from the two tangents each on its own, so that is the whole of Hor+.
 X86_EXTERN_FUNC(__imp__sub_00042790);
 X86_FUNC(sub_00042790) {
     uint32_t from = Read<uint32_t>(base, ctx.esp);
-    if ((from == 0x64176 || from == 0x4428C || from == 0x44371) && fov::Degrees() != fov::kDefault) {
-        float h = Read<float>(base, ctx.esp + 4), v = Read<float>(base, ctx.esp + 8);
-        float th = std::tan(h), tv = std::tan(v);
-        if (th > 0.0f && tv > 0.0f) {
-            float view = fov::ViewTan(h * (180.0f / 3.14159265f));
-            Write<float>(base, ctx.esp + 4, std::atan(view));
+    bool player = from == 0x64176 || from == 0x4428C || from == 0x44371;
+    if (player) widescreen::CameraSet();
+    float h = Read<float>(base, ctx.esp + 4), v = Read<float>(base, ctx.esp + 8);
+    float th = std::tan(h), tv = std::tan(v);
+    if (th > 0.0f && tv > 0.0f) {
+        float view = th;
+        if (player && fov::Degrees() != fov::kDefault) {
+            view = fov::ViewTan(h * (180.0f / 3.14159265f));
             Write<float>(base, ctx.esp + 8, std::atan(view * tv / th));
         }
+        float widen = widescreen::Widen();
+        if (view != th || widen != 1.0f) Write<float>(base, ctx.esp + 4, std::atan(view * widen));
     }
     __imp__sub_00042790(ctx, base);
+}
+
+// Near plane (widescreen and fov, docs/widescreen.md). A camera's near distance (+0x24, far +0x28) is read by its
+// projection build (0x42A20, thiscall on the camera) and its view frustum (CFrustum::Set 0x42A80, thiscall on the
+// frustum, the camera its first argument). The near plane's sides reach out near x tan(half-angle): wider than the
+// game's own view (35 / 26.25 degrees) they passed the player's distance from a wall beside him, and the wall was
+// cut away. While a camera's view is wider than that, both builds get the near distance pulled in so the plane is
+// never wider or taller than the original; the game's own value is put back after. The host depth buffer is a
+// reversed 32-bit float, so the closer plane costs no visible precision. Narrower views (aiming, scopes) keep it.
+namespace {
+constexpr uint32_t kCamNear = 0x24, kCamTanH = 0x2C, kCamTanV = 0x30;
+float NearScale(uint8_t* base, uint32_t camera) {
+    float th = Read<float>(base, camera + kCamTanH), tv = Read<float>(base, camera + kCamTanV);
+    if (!(th > 0.0f) || !(tv > 0.0f)) return 1.0f;
+    constexpr float kTanH = 0.70020754f, kTanV = 0.49314543f;  // tan 35, tan 26.25
+    return std::min(1.0f, std::min(kTanH / th, kTanV / tv));
+}
+// runs a build with the camera's near distance scaled, then puts the game's back
+template <typename F>
+void WithNear(uint8_t* base, uint32_t camera, F build) {
+    float scale = camera ? NearScale(base, camera) : 1.0f;
+    if (scale >= 1.0f) return build();
+    float near = Read<float>(base, camera + kCamNear);
+    Write<float>(base, camera + kCamNear, near * scale);
+    build();
+    Write<float>(base, camera + kCamNear, near);
+}
+}  // namespace
+
+X86_EXTERN_FUNC(__imp__sub_00042A20);
+X86_FUNC(sub_00042A20) {
+    WithNear(base, ctx.ecx, [&] { __imp__sub_00042A20(ctx, base); });
+}
+
+X86_EXTERN_FUNC(__imp__sub_00042A80);
+X86_FUNC(sub_00042A80) {
+    WithNear(base, Read<uint32_t>(base, ctx.esp + 4), [&] { __imp__sub_00042A80(ctx, base); });
+}
+
+// The weapon model's projection (widescreen): the first-person weapon is drawn with its own view angle (0x649CC),
+// made into a matrix by 0x53A80 (thiscall, ecx = the matrix; tangents of the horizontal and vertical half-angles, then
+// near and far) from 0x64D68 and, in split screen, 0x64DBC. Its horizontal tangent is widened as the camera's, so the
+// gun keeps its shape and place on the wide frame.
+X86_EXTERN_FUNC(__imp__sub_00053A80);
+X86_FUNC(sub_00053A80) {
+    uint32_t from = Read<uint32_t>(base, ctx.esp);
+    if (from == 0x64D6D || from == 0x64DC1) {
+        float widen = widescreen::Widen();
+        if (widen != 1.0f) Write<float>(base, ctx.esp + 4, Read<float>(base, ctx.esp + 4) * widen);
+    }
+    __imp__sub_00053A80(ctx, base);
 }
 
 // The sky box (CSkyBox::Draw, thiscall, the draw context): it draws a face only when the camera's forward vector points
 // toward it, dot(forward, normal) > 0 (normals at 0x147970, read only here). That holds while the view's corners stay
 // within 45 degrees of its centre (about 41 at the game's 70); a wider fov let faces in view be skipped, and the clear
-// colour showed through. While it runs, each normal becomes n + sin(a) * forward, a being the angle from the view's
+// colour showed through (also at 16:9 widescreen with the game's 70). While it runs, each normal becomes n + sin(a) * forward, a being the angle from the view's
 // centre to its corner: the game's own test is then dot(forward, n) > -sin(a), true for every face that can be seen.
 X86_EXTERN_FUNC(__imp__sub_00065E70);
 X86_FUNC(sub_00065E70) {
@@ -336,7 +395,7 @@ X86_FUNC(sub_00065E70) {
     uint32_t camera = context ? Read<uint32_t>(base, context + 0xD4) : 0;
     float saved[6][3];
     bool widened = false;
-    if (camera && fov::Degrees() != fov::kDefault &&
+    if (camera && (fov::Degrees() != fov::kDefault || widescreen::Widen() != 1.0f) &&
         Read<uint32_t>(base, Read<uint32_t>(base, camera) + 0x40) == kGetForward) {
         float f[3] = {Read<float>(base, camera + 0x50), Read<float>(base, camera + 0x54),
                       Read<float>(base, camera + 0x58)};
