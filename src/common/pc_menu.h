@@ -3,8 +3,9 @@
 
 #include "core/input.h"
 
-// PC options: an extra box on the front end's Options screen (the blank radio above the Controller box) that opens a
-// page of PC settings drawn over the game with ImGui. See docs/pc_menu.md.
+// PC options: an extra box on the front end's Options screen (the blank radio above the Controller box), and OPTIONS on
+// the pause page (menu_mouse.cpp draws it), that open a page of PC settings drawn over the game with ImGui. See
+// docs/pc_menu.md.
 namespace pcmenu {
 
 // settings the page owns, kept in settings.toml as GameInfo options
@@ -27,6 +28,7 @@ const float* BoxRect();   // the PC box on the Options screen, in the shell's 64
 bool BoxSelected();       // game thread: the PC box is highlighted
 void SelectBox(bool on);  // game thread: on while the Controller box is highlighted, as Right from it does
 void OpenPage();          // game thread: Enter on the PC box
+void OpenPagePaused();    // game thread: OPTIONS on the pause page selected
 void AskQuit();           // game thread: Back on the main menu
 
 }  // namespace pcmenu

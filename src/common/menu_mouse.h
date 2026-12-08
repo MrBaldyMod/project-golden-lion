@@ -31,6 +31,15 @@ void StudioInput(X86Context& ctx, uint32_t studio);
 void Transform(uint32_t action, uint32_t transform);
 // a font prints a string (0x45AC0, ecx = the font) at x, y in the guest's screen pixels
 void TextPrinted(X86Context& ctx, uint32_t font, float x, float y, uint32_t text);
+// after it printed: on the pause page, OPTIONS is printed after QUIT, between CONTINUE and QUIT
+void TextDone(X86Context& ctx, uint32_t font, float x, float y, uint32_t text);
+
+// the pause page's OPTIONS (docs/pc_menu.md), game thread: the keyboard's side is pc_menu.cpp's
+enum PauseMove { kPauseNone, kPauseBack, kPauseForward, kPauseToContinue, kPauseResume };
+int PauseIndex();     // the pause page is up: the game's index (0 CONTINUE, 1 QUIT), else -1
+bool PauseOptions();  // OPTIONS is highlighted
+void PauseRequest(PauseMove move);  // done at the pause studio's next input: back or forward along CONTINUE, OPTIONS,
+                                    // QUIT; to CONTINUE; or resume the game (CONTINUE, selected)
 
 // the dev build's hit-box view (src/dev/): the current screen's items in the window, render thread
 void DrawHitBoxes();

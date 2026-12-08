@@ -53,6 +53,10 @@ whole screen).
   to the Controller box, which is taken as the PC box at once), and Left goes back to the Controller box, as do
   Down, Backspace and Escape. Enter opens the page. While the box is highlighted or the page is up, the game gets no input from port 1
   (and none from the other ports), and after either closes it gets none until the buttons are let go.
+- On the pause page OPTIONS sits between CONTINUE and QUIT (in play only, while the game is paused). Left/Up and
+  Right/Down step along CONTINUE, OPTIONS, QUIT. While OPTIONS is highlighted Enter opens the page, Backspace goes
+  back to CONTINUE and Escape resumes the game. The mouse hovers and clicks it like the game's own items. Closing the
+  page leaves OPTIONS highlighted. See "The pause page's OPTIONS" below.
 - The page: a category bar at the top (Display, Sound, Controls, Keybinds), chosen with Left and Right; Down goes
   into the settings. Up and Down browse, Left and Right change a value (held, they repeat), Enter selects,
   Backspace or Escape leaves. The arrows, Enter, Backspace and Escape always work on the page, whatever they are
@@ -81,3 +85,28 @@ Drawn with ImGui over the game (foreground draw list) in the frame's rectangle (
 
 `logs\mohf.log` gets a `pc menu:` line each time the shell's current screen changes and each time the Options
 screen's highlighted item changes.
+
+## The pause page's OPTIONS (`src/common/menu_mouse.cpp`)
+
+The pause screen (`pausescr.scr` in each level's `level.viv`) has a page list C1 (`+0x74` the index: 0 CONTINUE C2,
+1 QUIT C3; `+0x78` the index it painted last), up while C1 is enabled and the abort question C5 is not. Its browse
+handlers (events 2/4 back, 3/5 forward) step the index, clamped to 0..1, and when it differs from `+0x78` play the
+move sound (game message `0x212`) and repaint: the highlighted text red (230, 60, 60, 254), the other grey (100, 100,
+100, 254), and the highlighted one's alpha pulses (1 to 0.4 and back).
+
+- Text colour: each item's text record is at its state `+0x74` (script function 7, subfunction 0, `0x52D20`, writes
+  r, g, b, a as floats 0..255 at `+0x14..+0x20`). The text draw (`0x52A40`) multiplies it by the parents' colour
+  (control state `+0x3C..+0x48`) and halves the alpha (`0x12D750` = 0.5), sets the font's colour (`0x45B10`: font
+  `+0x1C` and font data `+0x20`) and prints (`0x45AC0`).
+- The pulse is a UIS rate on action `0x24`, the control's alpha at state `+0x48` (`0x4F850` maps actions to state
+  offsets). UIS info `+0x40` rate slots, `+0x44` count, `+0x48` rates of 52 bytes (`+0x14` state, 1 to drop it, as
+  the script's unrate does; `+0x18` control, `+0x30` source).
+- OPTIONS is printed by the font print hook right after QUIT, with the same font, on CONTINUE's line, centred between
+  the two items' centres. Its colour is worked out the same way; highlighted, it is red and its alpha pulses like
+  the game's items.
+- Highlighted, CONTINUE and QUIT are printed grey: the font print hook sets the font's colour just before they print
+  (their colour worked out as above, without the pulse). Nothing in the game's state changes: its index stays where
+  it was and the highlighted item's pulse runs on unseen. (Writing their text records and dropping their UIS rates
+  instead tinted the whole screen after about a second and cost frames.) OPTIONS is entered with a browse event
+  towards the other item (for the sound). Leaving it moves the game's index with one browse event; when the index is
+  already the target, `+0x78` is first set to the other item so the event repaints it and plays the sound.
