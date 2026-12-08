@@ -74,6 +74,7 @@ whole screen).
 | | Vertical sync | `vsync` |
 | | Frame rate limit (30 or 60) | `fps_cap` |
 | | TV safe area | `tv_safe_area` |
+| | Field of view (60 to 120, steps of 5; applies at once) | `fov` |
 | Sound | Master volume (0 to 100%, steps of 5) | `master_volume` |
 | | Speakers (automatic, stereo, 5.1, mono) | `audio_output` |
 | Controls | Mouse sensitivity (0.1 to 5) | `[mouse] sensitivity` |

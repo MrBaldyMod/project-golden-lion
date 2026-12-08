@@ -29,6 +29,7 @@
 #include "app/app.h"
 #include "audio/audio.h"
 #include "core/log.h"
+#include "fov.h"
 #include "kbm.h"
 #include "kernel/kernel.h"
 #include "menu_mouse.h"
@@ -294,6 +295,7 @@ void SaveAll() {
         {"", "fps_cap", std::to_string(s.fps_cap)},
         {"", "vsync", s.vsync ? "true" : "false"},
         {"", "tv_safe_area", g_tv_safe_area ? "true" : "false"},
+        {"", "fov", std::to_string(fov::Degrees())},
         {"", "audio_output", std::to_string(s.audio_output)},
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
@@ -411,6 +413,18 @@ std::vector<Row> Rows(int tab) {
                             [](int) {
                                 g_tv_safe_area = !g_tv_safe_area;
                                 WriteSafeArea(g_screen);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Field of view",
+                            "How wide the view is in play, in horizontal degrees. 70 is the game's own. Aiming and "
+                            "scopes zoom in from it; a scope at full zoom is unchanged.",
+                            [] { return std::to_string(fov::Degrees()) + (fov::Degrees() == fov::kDefault ? " (default)" : ""); },
+                            [] { return float(fov::Degrees() - fov::kMin) / float(fov::kMax - fov::kMin); },
+                            [](int dir) {
+                                int v = std::clamp(int(fov::Degrees()) + dir * 5, int(fov::kMin), int(fov::kMax));
+                                if (uint32_t(v) == fov::g_fov) return;
+                                fov::g_fov = uint32_t(v);
                                 g_changed = true;
                             },
                             nullptr});

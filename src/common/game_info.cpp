@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "fov.h"
 #include "kbm.h"
 #include "menu_mouse.h"
 #include "pc_menu.h"
@@ -42,7 +43,8 @@ const app::GameInfo app::kGame = {
     .missing = L"Put the game in the assets folder: its disc image (.iso), or DEFAULT.XBE with its folders beside it.",
     .images = {{"DEFAULT.XBE", "MOHF"}},  // each recompiled xbe and its exe, for title launches
     .options = {{"tv_safe_area", &pcmenu::g_tv_safe_area, nullptr},  // game settings kept in the settings file
-                {"master_volume", nullptr, &pcmenu::g_volume}},
+                {"master_volume", nullptr, &pcmenu::g_volume},
+                {"fov", nullptr, &fov::g_fov}},
     .load = kbm::Load,                    // [controls] and [mouse] from the settings file's toml::table
     .save = kbm::Save,                    // writes them back into it
     .init = [] {                          // after the settings load: writes the default settings file if missing

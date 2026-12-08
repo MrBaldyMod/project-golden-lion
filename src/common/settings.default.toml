@@ -11,6 +11,7 @@ fps_cap = 60                   # 0 unlimited, 1 the monitor's refresh rate
 vsync = true
 anisotropic_filtering = 0      # 0 as the game asks, else 2, 4, 8 or 16
 tv_safe_area = false           # true keeps the console's 2.5% border for TVs around the menus and the HUD
+fov = 70                       # field of view in play, horizontal degrees, 60 to 120; 70 is the game's own
 # renderer = "d3d12"           # "d3d11", "d3d12" or "vulkan"; left out, the best one for this PC is picked
 
 # Textures: images in textures\replacement\ replace the game's; dumps go to textures\dumps\ (format 0 PNG, 1 DDS)
