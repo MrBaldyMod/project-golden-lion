@@ -8,6 +8,8 @@
 
 - A pointer (an arrow drawn with ImGui, sized to the picture's height) shows in the front end and on the pause
   screen. It hides in play and during movies, and when a key is pressed. Moving the mouse brings it back.
+  Each time it shows again (a menu opens, or the mouse moves after a key), the cursor starts at the window's centre
+  (`Recentre`). That move is not taken as a hover, so the highlight stays where it was.
 - Hovering an item highlights it the way the d-pad would. A left click selects the item under the pointer. If no
   item is highlighted yet, it first moves the highlight there and then selects. On a screen with no known items, a
   left click is A.
