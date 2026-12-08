@@ -53,6 +53,7 @@ std::atomic<int> g_left{0}, g_right{0}, g_wheel{0};  // wheel in 120ths of a not
 std::atomic<int64_t> g_key_time{0};    // last key press: the pointer hides until the mouse moves
 std::atomic<int64_t> g_mouse_time{1};  // last mouse move or click
 std::atomic<int64_t> g_menu_time{0};   // last frame a menu studio took input
+std::atomic<int64_t> g_shell_time{0};  // last frame the front end's studio took input
 constexpr double kMenuSeconds = 0.2;   // the pointer stays this long after the last such frame
 
 HWND Hwnd() { return static_cast<HWND>(app::Window()); }
@@ -819,6 +820,7 @@ void Message(uint32_t msg, uintptr_t wp, intptr_t lp, bool captured) {
 }
 
 bool Active() { return MenuUp(); }
+bool FrontEnd() { return Seconds(Now() - g_shell_time) < kMenuSeconds; }
 
 bool Pointer(float& x, float& y) {
     float w, h;
@@ -1312,6 +1314,7 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
     if (!Readable(info, 0x60) || kernel::R32(info) != kUisMagic) return;
     int64_t now = Now();
     g_menu_time = now;
+    if (!pause) g_shell_time = now;
     // the text drawn since the last frame
     if (!g_printed.empty() || Seconds(now - g_texts_time) > 0.1) {
         g_texts.swap(g_printed);

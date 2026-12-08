@@ -15,6 +15,8 @@ void Message(uint32_t msg, uintptr_t wp, intptr_t lp, bool captured);
 void Ui();
 // any thread: the pointer is up (or was a moment ago); the keyboard's mouse bindings and the mouse-as-stick are off
 bool Active();
+// any thread: the front end's menus are up (not the pause screen, not play)
+bool FrontEnd();
 
 // the pointer over the PC options overlays (pc_menu.cpp, render thread): position in the ImGui display, false when
 // it is hidden or outside the window
