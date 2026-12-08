@@ -424,7 +424,7 @@ std::vector<Row> Rows(int tab) {
                             "How wide the view is in play, in horizontal degrees. 70 is the game's own. Aiming and "
                             "scopes zoom in from it; a scope at full zoom is unchanged.",
                             [] { return std::to_string(fov::Degrees()) + (fov::Degrees() == fov::kDefault ? " (default)" : ""); },
-                            [] { return float(fov::Degrees() - fov::kMin) / float(fov::kMax - fov::kMin); },
+                            nullptr,
                             [](int dir) {
                                 int v = std::clamp(int(fov::Degrees()) + dir * 5, int(fov::kMin), int(fov::kMax));
                                 if (uint32_t(v) == fov::g_fov) return;
@@ -1105,6 +1105,9 @@ void Pad(int port, input::Pad& pad) {
     if (shell.main && !g_open && !hold && (pressed & kBack)) {
         g_quit = true;
         g_quit_yes = false;
+        // the question also reads the keys themselves (Keys): Escape, which opened it as B, would be a new Start
+        // there and answer No at once
+        Swallow();
         Clear(pad);
         return;
     }

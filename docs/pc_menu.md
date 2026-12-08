@@ -74,7 +74,7 @@ whole screen).
 | | Vertical sync | `vsync` |
 | | Frame rate limit (30, 60, 90, 120, 144, 165, 240, Unlocked; in play, menus held at 60: [frame_rate.md](frame_rate.md)) | `fps_cap` |
 | | TV safe area | `tv_safe_area` |
-| | Field of view (60 to 120, steps of 5; applies at once) | `fov` |
+| | Field of view (60 to 120, steps of 5, left/right arrows; applies at once) | `fov` |
 | | Widescreen (16:9 or 4:3; [widescreen.md](widescreen.md)) | `widescreen` |
 | | HUD position (Edges or Centre, with 16:9) | `hud_edges` |
 | Sound | Master volume (0 to 100%, steps of 5) | `master_volume` |

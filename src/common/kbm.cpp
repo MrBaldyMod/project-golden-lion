@@ -438,11 +438,17 @@ void KeyboardPad(int port, input::Pad& pad) {
     // right stick
     bool pointer = menumouse::Active();
     auto down = [pointer](int key) { return !(pointer && MouseKey(key)) && Down(key); };
+    // in the front end the pause key goes back (B), as Backspace does: Start selects there. In play and on the pause
+    // screen it stays Start
+    bool front_end = menumouse::FrontEnd();
     std::unique_lock keys_guard(g_keys_lock);
     for (const Action& a : g_actions) {
         if (!std::any_of(a.keys.begin(), a.keys.end(), down)) continue;
         switch (a.target.kind) {
-            case Target::Button: pad.buttons |= uint16_t(a.target.value); break;
+            case Target::Button:
+                if (front_end && a.target.value == kStart) pad.analog[kB] = 0xFF;
+                else pad.buttons |= uint16_t(a.target.value);
+                break;
             case Target::Analog: pad.analog[a.target.value] = 0xFF; break;
             case Target::StickX: x += a.target.value; break;
             case Target::StickY: y += a.target.value; break;

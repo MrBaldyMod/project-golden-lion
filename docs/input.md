@@ -170,7 +170,8 @@ action values from `0x4B8F0`):
 | Back | call HQ for hints | `0x17` (`0x896C5`) | Tab |
 | Start | pause | | Escape |
 
-In menus A selects (also Enter) and B goes back (also Backspace).
+In menus A selects (also Enter) and B goes back (also Backspace). In the front end Escape is B too, not Start
+(see "Esc" below).
 
 The binding table built into the XBE (`0x145030`, layouts 0–3) gives action `0xC` to White and `0xF`, `0x13`,
 `0x14`, `0x15` to X, B, Black, RS. That does not match the screen (B crouches, White is previous weapon), so the
@@ -303,4 +304,6 @@ Medal of Honor: Rising Sun was built on this engine, and its PC port's approach 
   The game's clamps and wraps run after the hook. Follow the game's invert setting (`0x1B8056`), and reuse its own
   zoom factor (above).
 - **Keyboard movement.** Done: see "Movement" above.
-- **Esc.** Make it Back in menus and Start (pause) in play, using the game's own "in the front end" state.
+- **Esc.** Done: the pause key (Escape) is B in the front end and Start in play and on the pause screen. The front
+  end is "the shell's IStudio (`0x2FA430 + 0x18F4`) ran its input in the last 0.2 s" (`menumouse::FrontEnd`, set in
+  the `0x51690` hook); kbm.cpp sends the pause action's Start as B there. On the main menu B opens "Quit the game?".
