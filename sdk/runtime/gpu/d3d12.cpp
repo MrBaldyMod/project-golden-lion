@@ -14,12 +14,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <unordered_map>
@@ -36,6 +38,7 @@
 #include "gpu/backend.h"
 #include "gpu/backend_common.h"
 #include "gpu/ext.h"
+#include "gpu/job_pool.h"
 #include "gpu/shader_cache.h"
 #include "gpu/shaders.h"
 #include "gpu/texture.h"
@@ -170,6 +173,10 @@ struct ShrinkOptions {
 };
 
 // a draw's four texture stages: BindStageTexturesAndTargets fills them, the constants, views and samplers read them
+// a shader or a pipeline state made by the workers (async_shaders), see Compile and EnsurePipeline
+class ShaderJob;
+class PipelineJob;
+
 struct DrawTextures : StageInfo {
     D3D12_SHADER_RESOURCE_VIEW_DESC sv[4];
     ID3D12Resource* res[4];
@@ -306,7 +313,7 @@ private:
     void BuildPipelineKey(const State& s, const Assembled& a, uint64_t vh, uint64_t ph, PsoKey& k);
     ID3D12PipelineState* EnsurePipeline(const PsoKey& k, ID3DBlob* vs, ID3DBlob* ps);
     void FillPipelineDesc(const PsoKey& k, ID3DBlob* vs, ID3DBlob* ps, D3D12_GRAPHICS_PIPELINE_STATE_DESC& d) const;
-    void ExpandPoints(D3D12_GRAPHICS_PIPELINE_STATE_DESC& d, bool sprite);
+    ID3DBlob* ExpandPoints(D3D12_GRAPHICS_PIPELINE_STATE_DESC& d, bool sprite);  // the geometry shader
     float TargetScale() const;  // host pixels per console pixel of the bound target
     uint8_t* UploadVertexConstants(const State& s);
     void UploadConstants(const State& s, const Assembled& a, const DrawShaders& sh, const PsoKey& k,
@@ -326,8 +333,12 @@ private:
     void EndCountedDraw(uint32_t query);
     float SamplesPerPixel() const;
     void DeliverReports();
-    // shaders by source hash: Compile returns the bytecode and sets hash
-    ID3DBlob* Compile(const std::string& src, const char* entry, const char* profile, uint64_t& hash);
+    // shaders by source hash: Compile returns the bytecode and sets hash. later: a compile goes to the workers and
+    // null comes back until it is done; else it is waited for. Null too after a failed compile.
+    ID3DBlob* Compile(const std::string& src, const char* entry, const char* profile, uint64_t& hash,
+                      bool later = false);
+    ID3DBlob* Collect(uint64_t hash, bool later);  // a shader Compile has seen, by its hash
+    bool Deferrable(const State& s) const;  // the draw may go without a shader or pipeline still being made
     // Blit's pipeline
     ID3D12PipelineState* EnsureBlitPipeline(DXGI_FORMAT rtv, bool over = false);
     D3D12_GRAPHICS_PIPELINE_STATE_DESC FullScreenPipelineDesc(ID3DBlob* vs, ID3DBlob* ps, DXGI_FORMAT rtv) const;
@@ -534,6 +545,14 @@ private:
     double fps_ = 0;
     std::chrono::steady_clock::time_point fps_t_ = std::chrono::steady_clock::now();
     uint64_t fps_n_ = 0;
+    // background compiles (async_shaders): in play a draw goes without a shader or pipeline still being made, and is
+    // drawn from the frame it is ready on, rather than the frame waiting for it
+    bool defer_frame_ = false;           // as of the last present: the setting on and the extension's DeferShaders
+    bool defer_ = false;                 // the current draw: Deferrable
+    std::array<uint32_t, 4> shown_{};    // the surfaces the last presents showed
+    std::unordered_map<uint64_t, std::shared_ptr<ShaderJob>> shader_jobs_;  // by source hash, until Collect
+    std::unordered_map<uint64_t, std::shared_ptr<PipelineJob>> pso_jobs_;   // by key hash, until EnsurePipeline
+    JobPool jobs_;                       // last, so its threads stop first
 };
 
 bool D3D12Backend::Init(uint32_t width, uint32_t height) {
@@ -559,6 +578,7 @@ bool D3D12Backend::Init(uint32_t width, uint32_t height) {
 
 // another renderer may take the window next: the GPU finishes and ImGui lets go first
 D3D12Backend::~D3D12Backend() {
+    jobs_.Stop();
     if (ready_) {
         Flush();
         std::lock_guard lock(app::UiLock());
@@ -1160,38 +1180,76 @@ const ShaderCache& DiskShaders() {
     return cache;
 }
 
-ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const char* profile, uint64_t& hash) {
+// a shader compiled by whichever thread claims it (Job), then kept in the disk cache; reads only its own copies
+class ShaderJob final : public Job {
+public:
+    ShaderJob(const std::string& src, const char* entry, const char* profile, uint64_t hash)
+        : src_(src), entry_(entry), profile_(profile), hash_(hash), cache_(DiskShaders()) {}
+    ComPtr<ID3DBlob> code;  // once Done; null when the compile failed
+
+private:
+    void Work() override {
+        hitch::Scope hs(hitch::Kind::Shader);
+        hs.Text("%s %016llX, %zu bytes of HLSL", profile_.c_str(), (unsigned long long)hash_, src_.size());
+        ComPtr<ID3DBlob> err;
+        HRESULT hr = D3DCompile(src_.data(), src_.size(), nullptr, nullptr, nullptr, entry_.c_str(), profile_.c_str(),
+                                kCompileFlags, 0, &code, &err);
+        if (FAILED(hr)) {
+            LOGE("d3d12: %s compile failed: %s", profile_.c_str(),
+                 err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
+            LOGE("%s", src_.c_str());
+            code.Reset();
+            return;
+        }
+        cache_.Store(hash_, code->GetBufferPointer(), code->GetBufferSize());
+    }
+    std::string src_, entry_, profile_;
+    uint64_t hash_;
+    ShaderCache cache_;  // a copy: a worker may outlive the static
+};
+
+ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const char* profile, uint64_t& hash,
+                                bool later) {
     // one source can hold several entry points
     uint64_t profile_seed = Hash(profile, std::strlen(profile));
     uint64_t entry_seed = Hash(entry, std::strlen(entry), profile_seed);
     hash = Hash(src.data(), src.size(), entry_seed);
+    if (blobs_.count(hash) || shader_jobs_.count(hash)) return Collect(hash, later);
+    std::vector<uint8_t> cached;
+    {
+        hitch::Scope hs(hitch::Kind::Shader);
+        if (DiskShaders().Load(hash, cached)) {
+            ComPtr<ID3DBlob> code;
+            if (SUCCEEDED(D3DCreateBlob(cached.size(), &code))) {
+                std::memcpy(code->GetBufferPointer(), cached.data(), cached.size());
+                hs.Text("%s %016llX from the cache", profile, (unsigned long long)hash);
+                blobs_[hash] = code;
+                return code.Get();
+            }
+        }
+    }
+    g_perf.shaders++;
+    auto job = std::make_shared<ShaderJob>(src, entry, profile, hash);
+    shader_jobs_.emplace(hash, job);
+    if (later) jobs_.Push(job);
+    return Collect(hash, later);
+}
+
+ID3DBlob* D3D12Backend::Collect(uint64_t hash, bool later) {
     auto it = blobs_.find(hash);
     if (it != blobs_.end()) return it->second.Get();
-    ComPtr<ID3DBlob> code;
-    ComPtr<ID3DBlob> err;
-    PerfScope perf_compile{g_perf.compile};
-    hitch::Scope hs(hitch::Kind::Shader);
-    std::vector<uint8_t> cached;
-    if (DiskShaders().Load(hash, cached) && SUCCEEDED(D3DCreateBlob(cached.size(), &code))) {
-        std::memcpy(code->GetBufferPointer(), cached.data(), cached.size());
-        hs.Text("%s %016llX from the cache", profile, (unsigned long long)hash);
-        blobs_[hash] = code;
-        return code.Get();
+    auto j = shader_jobs_.find(hash);
+    if (j == shader_jobs_.end()) return nullptr;
+    ShaderJob& job = *j->second;
+    if (!job.Done()) {
+        if (later) return nullptr;
+        PerfScope perf_compile{g_perf.compile};
+        job.Wait();
     }
-    code.Reset();
-    hs.Text("%s %016llX, %zu bytes of HLSL", profile, (unsigned long long)hash, src.size());
-    g_perf.shaders++;
-    HRESULT hr = D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, entry, profile, kCompileFlags, 0,
-                            &code, &err);
-    if (FAILED(hr)) {
-        LOGE("d3d12: %s compile failed: %s", profile, err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
-        LOGE("%s", src.c_str());
-        blobs_[hash] = nullptr;
-        return nullptr;
-    }
-    DiskShaders().Store(hash, code->GetBufferPointer(), code->GetBufferSize());
-    blobs_[hash] = code;
-    return code.Get();
+    // a failed compile stays null, and its draws are skipped
+    ID3DBlob* code = (blobs_[hash] = job.code).Get();
+    shader_jobs_.erase(j);
+    return code;
 }
 
 // a full screen pass's pipeline: solid, no culling, one target, writing all channels; callers set the blend
@@ -1372,14 +1430,15 @@ void D3D12Backend::FillPipelineDesc(const PsoKey& k, ID3DBlob* vs, ID3DBlob* ps,
 
 // a point is drawn as its whole console pixel, or a sprite as its square, by a geometry shader, solid, front facing
 // and never culled
-void D3D12Backend::ExpandPoints(D3D12_GRAPHICS_PIPELINE_STATE_DESC& d, bool sprite) {
+ID3DBlob* D3D12Backend::ExpandPoints(D3D12_GRAPHICS_PIPELINE_STATE_DESC& d, bool sprite) {
     uint64_t hash;
     ID3DBlob* gs = Compile(sprite ? SpriteHlsl() : PointHlsl(), "main", "gs_5_0", hash);
-    if (!gs) return;
+    if (!gs) return nullptr;
     d.GS = {gs->GetBufferPointer(), gs->GetBufferSize()};
     d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
     d.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
     d.RasterizerState.FrontCounterClockwise = FALSE;
+    return gs;
 }
 
 float D3D12Backend::TargetScale() const {
@@ -1388,23 +1447,72 @@ float D3D12Backend::TargetScale() const {
     return float(t->w) / float(t->gw);
 }
 
+// a draw's pipeline state made by whichever thread claims it (Job); holds the description and everything it points
+// at (device, root signature, shaders, input layout)
+class PipelineJob final : public Job {
+public:
+    PipelineJob(ID3D12Device* dev, const D3D12_GRAPHICS_PIPELINE_STATE_DESC& d, uint64_t hash)
+        : dev_(dev), root_(d.pRootSignature), desc_(d), hash_(hash) {
+        uint32_t n = std::min<uint32_t>(d.InputLayout.NumElements, 16);
+        std::copy_n(d.InputLayout.pInputElementDescs, n, el_);
+        desc_.InputLayout = {el_, n};
+    }
+    // the blobs the description's shaders point into, kept for the job's life
+    void Keep(ID3DBlob* b) {
+        if (b) blobs_.emplace_back(b);
+    }
+    ComPtr<ID3D12PipelineState> pso;  // once Done; null when creation failed
+
+private:
+    void Work() override {
+        hitch::Scope hs(hitch::Kind::Pipeline);
+        hs.Text("%016llX, %u inputs", (unsigned long long)hash_, desc_.InputLayout.NumElements);
+        if (FAILED(dev_->CreateGraphicsPipelineState(&desc_, IID_PPV_ARGS(&pso)))) {
+            LOGE("d3d12: pipeline creation failed");
+            pso.Reset();
+        }
+    }
+    ComPtr<ID3D12Device> dev_;
+    ComPtr<ID3D12RootSignature> root_;
+    std::vector<ComPtr<ID3DBlob>> blobs_;
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC desc_;
+    D3D12_INPUT_ELEMENT_DESC el_[16] = {};  // semantic names are string literals
+    uint64_t hash_;
+};
+
 ID3D12PipelineState* D3D12Backend::EnsurePipeline(const PsoKey& k, ID3DBlob* vs, ID3DBlob* ps) {
     uint64_t h = Hash(&k, sizeof(k));
     auto it = psos_.find(h);
     if (it != psos_.end()) return it->second.Get();
-    D3D12_INPUT_ELEMENT_DESC el[16];
-    uint32_t n = FillInputLayout(k, el);
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC d{};
-    d.InputLayout = {el, n};
-    FillPipelineDesc(k, vs, ps, d);
-    if (k.topo == uint32_t(Topology::Points)) ExpandPoints(d, k.sprite);
-    ComPtr<ID3D12PipelineState> pso;
-    g_perf.psos++;
-    hitch::Scope hs(hitch::Kind::Pipeline);
-    hs.Text("%016llX, %u inputs", (unsigned long long)h, n);
-    if (FAILED(dev_->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso)))) LOGE("d3d12: pipeline creation failed");
-    psos_[h] = pso;
-    return pso.Get();
+    auto j = pso_jobs_.find(h);
+    if (j == pso_jobs_.end()) {
+        D3D12_INPUT_ELEMENT_DESC el[16];
+        uint32_t n = FillInputLayout(k, el);
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC d{};
+        d.InputLayout = {el, n};
+        FillPipelineDesc(k, vs, ps, d);
+        ID3DBlob* gs = nullptr;
+        if (k.topo == uint32_t(Topology::Points)) gs = ExpandPoints(d, k.sprite);
+        g_perf.psos++;
+        auto job = std::make_shared<PipelineJob>(dev_.Get(), d, h);
+        job->Keep(vs);
+        job->Keep(ps);
+        job->Keep(gs);
+        j = pso_jobs_.emplace(h, job).first;
+        if (defer_) {
+            jobs_.Push(job);
+            return nullptr;
+        }
+    }
+    PipelineJob& job = *j->second;
+    if (!job.Done()) {
+        if (defer_) return nullptr;
+        job.Wait();
+    }
+    // a failed one stays null, and its draws are skipped
+    ID3D12PipelineState* pso = (psos_[h] = job.pso).Get();
+    pso_jobs_.erase(j);
+    return pso;
 }
 
 ID3D12Resource* D3D12Backend::BindTargetTexture(const State& s, int stage, const TextureDesc& d, Target& t, bool box,
@@ -1724,16 +1832,16 @@ uint32_t D3D12Backend::EnsureStageSamplers(const State& s, const DrawTextures& s
     return base;
 }
 
-// sets sh.vh and sh.vs_code, compiling the shader on a cache miss
+// sets sh.vh and sh.vs_code, compiling the shader on a cache miss; vs_code null while a worker has it (defer_)
 void D3D12Backend::EnsureVertexShader(const State& s, const Assembled& a, DrawShaders& sh) {
     auto vit = shader_src_.find(sh.vkey);
     if (vit != shader_src_.end()) {
-        sh.vs_code = blobs_[vit->second].Get();
         sh.vh = vit->second;
+        sh.vs_code = Collect(sh.vh, defer_);
         return;
     }
     std::string src = ReversedDepthHlsl(VertexHlsl(s, a, sh));
-    sh.vs_code = Compile(sh.quad ? QuadHlsl(std::move(src)) : src, "main", "vs_5_0", sh.vh);
+    sh.vs_code = Compile(sh.quad ? QuadHlsl(std::move(src)) : src, "main", "vs_5_0", sh.vh, defer_);
     shader_src_[sh.vkey] = sh.vh;
 }
 
@@ -1751,16 +1859,16 @@ bool D3D12Backend::BindStageTexturesAndTargets(const State& s, DrawTextures& sta
     return true;
 }
 
-// sets sh.ph and sh.ps_code, compiling the shader on a cache miss
+// sets sh.ph and sh.ps_code, compiling the shader on a cache miss; ps_code null while a worker has it (defer_)
 void D3D12Backend::EnsurePixelShader(const PixelKey& pk, DrawShaders& sh) {
     // pixel shaders share the map with vertex shaders, the salt keeps their keys apart
     auto pit = shader_src_.find(sh.pkey ^ kPixelKeySalt);
     if (pit != shader_src_.end()) {
-        sh.ps_code = blobs_[pit->second].Get();
         sh.ph = pit->second;
+        sh.ps_code = Collect(sh.ph, defer_);
         return;
     }
-    sh.ps_code = Compile(PixelHlsl(pk), "main", "ps_5_0", sh.ph);
+    sh.ps_code = Compile(PixelHlsl(pk), "main", "ps_5_0", sh.ph, defer_);
     shader_src_[sh.pkey ^ kPixelKeySalt] = sh.ph;
 }
 
@@ -2017,6 +2125,14 @@ void D3D12Backend::DeliverReports() {
     }
 }
 
+// a draw that may go without a shader or pipeline still being made, and so be missing from this frame: in play
+// (defer_frame_), into a surface that is shown (redrawn every frame, unlike a texture drawn once), not counted for a
+// visibility test, not captured
+bool D3D12Backend::Deferrable(const State& s) const {
+    if (!defer_frame_ || cap_.file || !bound_rt_ || !bound_rt_->data || s.simple[kMCountEnable >> 2]) return false;
+    return std::find(shown_.begin(), shown_.end(), bound_rt_->data) != shown_.end();
+}
+
 void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
     if (SpriteOnStage3(s, prim)) {
         Draw(SpriteStageZero(s), prim, start, count, indices);
@@ -2036,6 +2152,7 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t 
     if (ext_ && ext_->Bound(*this, s, bound_rt_, bound_ds_, a.pretransformed) && !BindTargets(s)) return;
 
     // vertex shader
+    defer_ = Deferrable(s);
     DrawShaders sh = ClassifyShaders(s, a, count);
     if (sh.prog) EnsureProgramHash(s);
     sh.vkey = VertexKey(s, a, sh);
@@ -2439,6 +2556,7 @@ void D3D12Backend::Present(const Surface& front) {
     Target* t = EnsureTarget(front, false);
     if (t && LatchCpuWrite(*t)) UploadTarget(*t, front);
     if (t) Resolve(*t);
+    if (t && std::find(shown_.begin(), shown_.end(), t->data) == shown_.end()) shown_[presents_ % shown_.size()] = t->data;
     if (ramp_dirty_) UploadGammaRamp();
     Transition(lut_.Get(), lut_state_, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
@@ -2465,6 +2583,7 @@ void D3D12Backend::Present(const Surface& front) {
     CountFps();
     if (diag::Perf()) LogPerf();
     ApplySettings();
+    defer_frame_ = app::Get().async_shaders && ext_ && ext_->DeferShaders();
 }
 
 // the slot is not reused before the caller's wait: the title runs at most one present ahead
