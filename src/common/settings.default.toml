@@ -40,6 +40,7 @@ move_forward = ["W"]           # left stick
 move_back = ["S"]
 strafe_left = ["A"]
 strafe_right = ["D"]
+walk = ["LeftShift"]           # hold: move at [movement] walk_speed, as a stick pushed part of the way
 fire = ["Mouse1"]              # right trigger
 aim = ["Mouse2"]               # left trigger
 jump = ["Space"]               # Y
@@ -70,3 +71,6 @@ menu_back = ["Backspace"]      # B
 [mouse]
 sensitivity = 1.0              # look speed; the game's own invert look option applies
 zoom_sensitivity = 0.5         # mouse speed while aiming: 0 slowed as much as the game slows a stick, 1 not slowed
+
+[movement]
+walk_speed = 50                # percent of full speed while walk is held, 10 to 90
