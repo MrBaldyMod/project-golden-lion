@@ -41,6 +41,8 @@ endif()
 
 # target name = GAME_EXE in build.bat, xbe = GAME_XBE
 add_xbe_image(MOHF DEFAULT.XBE game.toml ${GAME_PARTITIONS} game)
+# the exe records only the PDB's file name, not the build machine's path to it
+target_link_options(MOHF PRIVATE "-Wl,/pdbaltpath:%_PDB%")
 
 if(MOHF_DEV)
     file(GLOB DEV_SOURCES CONFIGURE_DEPENDS src/dev/*.cpp)
