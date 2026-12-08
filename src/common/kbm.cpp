@@ -175,6 +175,14 @@ constexpr double kMinDeflection = 0.27;
 constexpr double kSampleSeconds = 0.008;
 // a wheel notch holds its keys' buttons this long
 constexpr double kWheelSeconds = 0.06;
+// The left stick per axis for two movement keys at once. On the ground the game sets the player's move from each
+// move action alone, strafe x 0.0918 and forward x 0.0918 or back x 0.0667, with no limit on the length (0x62EF1,
+// docs/input.md "Movement"), so full on both axes was 41% faster than a full stick. These give each axis 1/sqrt(2)
+// of its full action value through the game's stick chain (0.25 float dead zone, byte, action dead zone 32,
+// stretch): full is 128 left/forward and 126 right/back, reached here as 90 and 89, in the middle of each value's
+// stick range. A diagonal then moves at a full stick's speed to within about 1%.
+constexpr int16_t kDiagonalLeftForward = 25442;  // left: -this
+constexpr int16_t kDiagonalRightBack = 25700;    // back: -this
 
 HWND g_hwnd = nullptr;
 std::atomic<bool> g_captured{false};
@@ -403,8 +411,14 @@ void KeyboardPad(int port, input::Pad& pad) {
     keys_guard.unlock();
     x = std::clamp(x, -1, 1);
     y = std::clamp(y, -1, 1);
-    if (x) pad.lx = int16_t(x * 32767);
-    if (y) pad.ly = int16_t(y * 32767);
+    if (x && y) {
+        pad.lx = x > 0 ? kDiagonalRightBack : int16_t(-kDiagonalLeftForward);
+        pad.ly = y > 0 ? kDiagonalLeftForward : int16_t(-kDiagonalRightBack);
+    } else {
+        // -32768, not -32767: a full stick back is 126 only from there
+        if (x) pad.lx = x > 0 ? int16_t(32767) : int16_t(-32768);
+        if (y) pad.ly = y > 0 ? int16_t(32767) : int16_t(-32768);
+    }
 
     // mouse speed over the last sample, held between samples
     static std::mutex lock;
