@@ -43,9 +43,9 @@ enum AnalogIndex : int { kA, kB, kX, kY, kBlack, kWhite, kLeftTrigger, kRightTri
 // what an action presses on the virtual controller
 struct Target {
     // buttons bit, analog[] index, the left stick's direction, a scope zoom step (+1 in, -1 out; mouse_look.cpp
-    // takes these, the controller has none) or a weapon category (1 primary, 2 pistol, 3 special, 4 grenade;
-    // src/game/hooks.cpp takes these)
-    enum Kind { Button, Analog, StickX, StickY, Zoom, Weapon } kind;
+    // takes these, the controller has none), a weapon category (1 primary, 2 pistol, 3 special, 4 grenade;
+    // src/game/hooks.cpp takes these) or walk (the movement keys move the stick only part of the way)
+    enum Kind { Button, Analog, StickX, StickY, Zoom, Weapon, Walk } kind;
     int value;
 };
 // keys: virtual-key codes, and these for the wheel
@@ -59,6 +59,7 @@ struct Action {
 std::vector<Action> g_actions = {
     {"move_forward", {Target::StickY, 1}},     {"move_back", {Target::StickY, -1}},
     {"strafe_left", {Target::StickX, -1}},     {"strafe_right", {Target::StickX, 1}},
+    {"walk", {Target::Walk, 0}},
     {"fire", {Target::Analog, kRightTrigger}}, {"aim", {Target::Analog, kLeftTrigger}},
     {"jump", {Target::Analog, kY}},            {"crouch", {Target::Analog, kB}},
     {"reload", {Target::Analog, kX}},          {"action", {Target::Analog, kA}},
@@ -74,6 +75,7 @@ std::vector<Action> g_actions = {
 };
 float g_sensitivity = 1.0f;
 float g_zoom_sensitivity = 0.5f;
+std::atomic<int> g_walk_percent{50};  // [movement] walk_speed
 std::vector<std::vector<int>> g_default_keys;  // by action, from settings.default.toml
 std::mutex g_keys_lock;  // the page changes keys on the render thread, Pad reads them on the game's
 
@@ -151,6 +153,7 @@ void Apply(const toml::table& t, const char* from) {
         g_zoom_sensitivity = std::clamp(float(*z), 0.0f, 1.0f);
     else if (auto old = t["mouse"]["zoom_slowdown"].value<double>())  // its earlier name, the other way round
         g_zoom_sensitivity = 1.0f - std::clamp(float(*old), 0.0f, 1.0f);
+    if (auto w = t["movement"]["walk_speed"].value<int64_t>()) SetWalkPercent(int(*w));
 }
 
 // the defaults, once, before the settings file's keys
@@ -175,14 +178,49 @@ constexpr double kMinDeflection = 0.27;
 constexpr double kSampleSeconds = 0.008;
 // a wheel notch holds its keys' buttons this long
 constexpr double kWheelSeconds = 0.06;
-// The left stick per axis for two movement keys at once. On the ground the game sets the player's move from each
-// move action alone, strafe x 0.0918 and forward x 0.0918 or back x 0.0667, with no limit on the length (0x62EF1,
-// docs/input.md "Movement"), so full on both axes was 41% faster than a full stick. These give each axis 1/sqrt(2)
-// of its full action value through the game's stick chain (0.25 float dead zone, byte, action dead zone 32,
-// stretch): full is 128 left/forward and 126 right/back, reached here as 90 and 89, in the middle of each value's
-// stick range. A diagonal then moves at a full stick's speed to within about 1%.
-constexpr int16_t kDiagonalLeftForward = 25442;  // left: -this
-constexpr int16_t kDiagonalRightBack = 25700;    // back: -this
+
+// The movement keys set the left stick so the game's move actions come out at a chosen part of their full value.
+// On the ground the game sets the player's move from each action alone, strafe x 0.0918 and forward x 0.0918 or
+// back x 0.0667, with no limit on the length (0x62EF1, docs/input.md "Movement"): the speed follows the action
+// values linearly, so a diagonal takes 1/sqrt(2) on each axis and walking the walk part.
+
+// one left stick axis through the game's chain to its move action's value, positive right or forward: the float
+// (0xB6600) with its 0.25 dead zone, the byte (0x4AF20, y flipped), signed, the action's dead zone of 32 taken off
+// and the rest stretched to 128 (0x4B9B0). Full is 128 left and forward but 126 right and back.
+int ActionOf(int v, bool y) {
+    float f = (float(v) + 0.5f) * (1.0f / 32767.5f);
+    if (std::abs(f) < 0.25f) f = 0.0f;
+    int s = int((y ? 1.0f - f : f + 1.0f) * 127.5f) - 128;
+    int a = s > 0 ? std::max(0, (s - 32) * 128 / 96) : std::min(0, (s + 32) * 128 / 96);  // truncated, as idiv
+    return y ? -a : a;
+}
+
+// the stick value for part (0..1) of an axis's full value in direction dir (+1 right or forward, -1 left or back):
+// the nearest action value a stick can give (a byte step is 1.33 of them), from the middle of its stick range
+int16_t StickFor(bool y, int dir, double part) {
+    struct Range { int lo = 0, hi = -1; };
+    static const auto ranges = [] {  // [axis][action + 128]: the stick values that give it
+        static Range r[2][257];
+        for (int axis = 0; axis < 2; axis++)
+            for (int v = -32768; v <= 32767; v++) {
+                Range& e = r[axis][ActionOf(v, axis == 1) + 128];
+                if (e.hi < e.lo) e.lo = v;
+                e.hi = v;
+            }
+        return r;
+    }();
+    const Range* r = ranges[y ? 1 : 0];
+    int full = std::abs(ActionOf(dir > 0 ? 32767 : -32768, y));
+    double want = full * std::clamp(part, 0.0, 1.0);
+    int best = 0;
+    for (int a = 1; a <= full; a++) {
+        const Range& e = r[dir * a + 128];
+        if (e.hi >= e.lo && std::abs(a - want) < std::abs(best - want)) best = a;
+    }
+    if (!best) return 0;
+    const Range& e = r[dir * best + 128];
+    return int16_t((e.lo + e.hi) / 2);
+}
 
 HWND g_hwnd = nullptr;
 std::atomic<bool> g_captured{false};
@@ -265,6 +303,7 @@ void Save(void* table) {
     t.insert_or_assign("controls", std::move(controls));
     t.insert_or_assign("mouse", toml::table{{"sensitivity", double(g_sensitivity)},
                                             {"zoom_sensitivity", double(g_zoom_sensitivity)}});
+    t.insert_or_assign("movement", toml::table{{"walk_speed", int64_t(g_walk_percent)}});
 }
 
 void Init() {
@@ -282,6 +321,8 @@ float Sensitivity() { return g_sensitivity; }
 float ZoomSensitivity() { return g_zoom_sensitivity; }
 void SetSensitivity(float v) { g_sensitivity = std::clamp(v, 0.05f, 10.0f); }
 void SetZoomSensitivity(float v) { g_zoom_sensitivity = std::clamp(v, 0.0f, 1.0f); }
+int WalkPercent() { return g_walk_percent; }
+void SetWalkPercent(int percent) { g_walk_percent = std::clamp(percent, 10, 90); }
 
 int ActionCount() { return int(g_actions.size()); }
 const char* ActionName(int action) { return g_actions[action].name; }
@@ -392,6 +433,7 @@ void KeyboardPad(int port, input::Pad& pad) {
     if (!Focused()) return;
 
     int x = 0, y = 0;
+    bool walk = false;
     // in a menu the mouse is the pointer (menu_mouse.cpp): its buttons and wheel press nothing, nor does it move the
     // right stick
     bool pointer = menumouse::Active();
@@ -406,19 +448,16 @@ void KeyboardPad(int port, input::Pad& pad) {
             case Target::StickY: y += a.target.value; break;
             case Target::Zoom: break;  // TakeZoomSteps
             case Target::Weapon: break;  // TakeWeaponCategory
+            case Target::Walk: walk = true; break;
         }
     }
     keys_guard.unlock();
     x = std::clamp(x, -1, 1);
     y = std::clamp(y, -1, 1);
-    if (x && y) {
-        pad.lx = x > 0 ? kDiagonalRightBack : int16_t(-kDiagonalLeftForward);
-        pad.ly = y > 0 ? kDiagonalLeftForward : int16_t(-kDiagonalRightBack);
-    } else {
-        // -32768, not -32767: a full stick back is 126 only from there
-        if (x) pad.lx = x > 0 ? int16_t(32767) : int16_t(-32768);
-        if (y) pad.ly = y > 0 ? int16_t(32767) : int16_t(-32768);
-    }
+    // each axis's part of full: a diagonal moves as fast as one key (within about 1%), walking at walk_speed of it
+    double part = (walk ? g_walk_percent / 100.0 : 1.0) / (x && y ? std::sqrt(2.0) : 1.0);
+    if (x) pad.lx = StickFor(false, x, part);
+    if (y) pad.ly = StickFor(true, y, part);
 
     // mouse speed over the last sample, held between samples
     static std::mutex lock;

@@ -81,6 +81,7 @@ whole screen).
 | | Speakers (automatic, stereo, 5.1, mono) | `audio_output` |
 | Controls | Mouse sensitivity (0.1 to 5) | `[mouse] sensitivity` |
 | | Zoom sensitivity (0 to 100%) | `[mouse] zoom_sensitivity` |
+| | Walk speed (10 to 90%, steps of 5, default 50) | `[movement] walk_speed` |
 | Keybinds | each action: Enter, then a key or mouse button (it replaces the action's keys), Escape keeps the old ones; Reset all keys | `[controls]` |
 
 Drawn with ImGui over the game (foreground draw list) in the frame's rectangle (16:9 or 4:3, as the renderers'

@@ -31,6 +31,9 @@ float Sensitivity();  // look speed multiplier, [mouse] sensitivity
 float ZoomSensitivity();
 void SetSensitivity(float v);
 void SetZoomSensitivity(float v);
+// [movement] walk_speed: the movement keys' speed while the walk key is held, percent of full, 10 to 90
+int WalkPercent();
+void SetWalkPercent(int percent);
 
 // the bindings, for the PC options page (pc_menu.cpp); any thread
 int ActionCount();

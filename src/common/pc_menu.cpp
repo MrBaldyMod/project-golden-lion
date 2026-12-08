@@ -303,6 +303,7 @@ void SaveAll() {
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
         {"mouse", "zoom_sensitivity", Num(kbm::ZoomSensitivity(), 2)},
+        {"movement", "walk_speed", std::to_string(kbm::WalkPercent())},
     };
     for (int i = 0; i < kbm::ActionCount(); i++) values.push_back({"controls", kbm::ActionName(i), kbm::KeysToml(i)});
     SaveSettings(values);
@@ -344,7 +345,7 @@ std::string ActionLabel(const char* name) {
         {"dpad_up", "D-pad up"},         {"dpad_down", "D-pad down"},      {"dpad_left", "D-pad left"},
         {"dpad_right", "D-pad right"},   {"menu_accept", "Menu: select"},  {"menu_back", "Menu: go back"},
         {"next_weapon", "Next weapon"},  {"prev_weapon", "Previous weapon"}, {"aim", "Aim / zoom"},
-        {"zoom_in", "Scope zoom in"},    {"zoom_out", "Scope zoom out"},
+        {"zoom_in", "Scope zoom in"},    {"zoom_out", "Scope zoom out"},  {"walk", "Walk (hold)"},
         {"weapon_primary", "Primary weapon"}, {"weapon_pistol", "Pistol"},
         {"weapon_special", "Special weapon"}, {"weapon_grenade", "Grenade"},
     };
@@ -495,6 +496,16 @@ std::vector<Row> Rows(int tab) {
                             [](int dir) {
                                 float v = std::round(kbm::ZoomSensitivity() * 10.0f + dir) / 10.0f;
                                 kbm::SetZoomSensitivity(v);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Walk speed",
+                            "Movement speed while the Walk key is held, as a controller's stick pushed part of the "
+                            "way. Any direction.",
+                            [] { return std::to_string(kbm::WalkPercent()) + "%"; },
+                            [] { return (kbm::WalkPercent() - 10) / 80.0f; },
+                            [](int dir) {
+                                kbm::SetWalkPercent((kbm::WalkPercent() / 5 + dir) * 5);  // steps of 5%
                                 g_changed = true;
                             },
                             nullptr});

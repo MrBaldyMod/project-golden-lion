@@ -165,6 +165,7 @@ action values from `0x4B8F0`):
 | LS click | center view | `0x16`: pitch set to 0 (`0x61CF5`) | Mouse3 |
 | D-pad | sniper zoom, toggle HUD; browses menus | | arrows |
 | (none) | scope zoom in / out | `+0x53C` (mouse_look.cpp) | WheelUp / WheelDown |
+| (none) | walk (hold): the movement keys at `[movement] walk_speed` | see "Movement" | LeftShift |
 | (none) | primary weapon, pistol, special weapon, grenade | see "Weapon keys" | 1, 2, 3, 4 and G |
 | Back | call HQ for hints | `0x17` (`0x896C5`) | Tab |
 | Start | pause | | Escape |
@@ -276,10 +277,16 @@ A stick goes through the chain above. A full stick gives 128 left and forward bu
 reaches 0 but only 255, and back needs −32768). At 45° a real stick gives each axis about 0.707 before the dead
 zones, so roughly 0.6 after them: a little slower than straight.
 
-**Keyboard** (`KeyboardPad` in `src/common/kbm.cpp`). One key is a full stick. Two keys give each axis 1/√2 of its
-full action value: 90 for the 128 sides and 89 for the 126 sides, from stick values 25442 and 25700, each in the
-middle of its range. Forward diagonals then match a full stick to within about 1%. Back diagonals come out between
-back and forward (0.0795), as a stick at 45° does.
+**Keyboard** (`KeyboardPad` in `src/common/kbm.cpp`). Each axis asks for a part of its full action value:
+- 1 for one key, 1/√2 on each axis for two (a diagonal);
+- times `[movement] walk_speed` (10–90%, default 50) while the walk key (LeftShift) is held.
+
+The move speed follows the action values linearly, so that holds in every direction. `ActionOf` emulates the chain
+above for one axis. `StickFor` scans it once into the stick range of each action value, then takes the reachable
+value nearest the part (a byte step is 1.33 action values) and the middle of its range.
+- Diagonals: 90 on the 128 sides and 89 on the 126 sides (sticks ±25442 / ±25700), within about 1% of a full stick.
+- Back diagonals come out between back and forward (0.0795), as a stick at 45° does.
+- Walking at 50%: 64 / 62, and 45 on each axis on a diagonal. The smallest action value is 1, so 10% still moves.
 
 ## Plan: mouse look and movement done properly
 
