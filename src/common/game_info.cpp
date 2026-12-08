@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "decals.h"
 #include "fov.h"
 #include "widescreen.h"
 #include "kbm.h"
@@ -47,7 +48,8 @@ const app::GameInfo app::kGame = {
                 {"master_volume", nullptr, &pcmenu::g_volume},
                 {"fov", nullptr, &fov::g_fov},
                 {"widescreen", &widescreen::g_enabled, nullptr},
-                {"hud_edges", &widescreen::g_hud_edges, nullptr}},
+                {"hud_edges", &widescreen::g_hud_edges, nullptr},
+                {"max_decals", nullptr, &decals::g_max}},
     .load = kbm::Load,                    // [controls] and [mouse] from the settings file's toml::table
     .save = kbm::Save,                    // writes them back into it
     .init = [] {                          // after the settings load: writes the default settings file if missing

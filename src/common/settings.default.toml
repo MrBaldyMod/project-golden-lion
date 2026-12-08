@@ -14,6 +14,7 @@ tv_safe_area = false           # true keeps the console's 2.5% border for TVs ar
 fov = 70                       # field of view in play, horizontal degrees, 60 to 120; 70 is the game's own
 widescreen = true              # 16:9 in play on a wide monitor (wider view, same height); false: 4:3 with side bars
 hud_edges = true               # widescreen: the compass and ammo at the screen's sides; false: in the middle 4:3
+max_decals = 512               # bullet holes kept before the oldest goes, 128 to 16384; 512 is the game's own
 # renderer = "d3d12"           # "d3d11", "d3d12" or "vulkan"; left out, the best one for this PC is picked
 async_shaders = true           # Direct3D 12: shaders new in play are made in the background, no stutter; an object
                                # may be missing for a moment the first time it appears. false waits for them

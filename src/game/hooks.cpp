@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vector>
 
+#include "common/decals.h"
 #include "common/fov.h"
 #include "common/frame_rate.h"
 #include "common/widescreen.h"
@@ -436,4 +437,24 @@ X86_FUNC(sub_00065E70) {
     if (widened)
         for (int i = 0; i < 6; i++)
             for (int k = 0; k < 3; k++) Write<float>(base, kNormals + i * 16 + k * 4, saved[i][k]);
+}
+
+// Bullet decals (src/common/decals.cpp, docs/blood.md): a decal bin's draw (thiscall, ecx = the bin; two arguments)
+// drew each decal with its own DrawVerticesUP; it now draws the whole bin as one quad list
+X86_EXTERN_FUNC(__imp__sub_00045260);
+X86_FUNC(sub_00045260) {
+    if (!decals::DrawBin(ctx, ctx.ecx, Read<uint32_t>(base, ctx.esp + 8))) return __imp__sub_00045260(ctx, base);
+    ::kernel::Return(ctx, 0, 2);
+}
+
+// the decal limit (max_decals): the array's setup (0x45340, no arguments) and the next slot (0x44DF0, thiscall on the
+// manager, no arguments) use an array of max_decals in place of the game's 512
+X86_FUNC(sub_00045340) {
+    decals::InitArray();
+    ::kernel::Return(ctx, ctx.eax, 0);
+}
+
+X86_FUNC(sub_00044DF0) {
+    uint32_t slot = decals::NextSlot(ctx, ctx.ecx);
+    ::kernel::Return(ctx, slot, 0);
 }
