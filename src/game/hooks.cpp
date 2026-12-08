@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vector>
 
+#include "common/blood.h"
 #include "common/decals.h"
 #include "common/fov.h"
 #include "common/frame_rate.h"
@@ -301,6 +302,7 @@ X86_EXTERN_FUNC(__imp__sub_0002E850);
 X86_FUNC(sub_0002E850) {
     uint32_t object = Read<uint32_t>(base, ctx.esp + 4);
     uint32_t event = Read<uint16_t>(base, ctx.esp + 8);
+    blood::ScriptEvent(object, event, Read<uint32_t>(base, ctx.esp + 12));
     uint32_t player = 0;
     // no weapon change while looking through a scope: the wheel zooms it then (src/common/mouse_look.cpp)
     if ((event == kEventNextWeapon || event == kEventPrevWeapon) && PlayerOf(base, object, player) >= 0 &&
@@ -457,4 +459,27 @@ X86_FUNC(sub_00045340) {
 X86_FUNC(sub_00044DF0) {
     uint32_t slot = decals::NextSlot(ctx, ctx.ecx);
     ::kernel::Return(ctx, slot, 0);
+}
+
+// Blood (src/common/blood.cpp, docs/blood.md): the soldier's bullet hit handler (virtual, thiscall on the soldier; the
+// bullet, the collision)
+X86_EXTERN_FUNC(__imp__sub_00069100);
+X86_FUNC(sub_00069100) {
+    blood::HitBegin(ctx, ctx.ecx, Read<uint32_t>(base, ctx.esp + 4), Read<uint32_t>(base, ctx.esp + 8));
+    __imp__sub_00069100(ctx, base);
+    blood::HitEnd(ctx);
+}
+
+// the decal manager's Init (once at startup, thiscall) and Reset (each level, thiscall): the blood splat bins join the
+// game's bins, and their splats are cleared with the game's decals
+X86_EXTERN_FUNC(__imp__sub_000453D0);
+X86_FUNC(sub_000453D0) {
+    __imp__sub_000453D0(ctx, base);
+    blood::DecalsInit(ctx);
+}
+
+X86_EXTERN_FUNC(__imp__sub_00044DB0);
+X86_FUNC(sub_00044DB0) {
+    __imp__sub_00044DB0(ctx, base);
+    blood::DecalsReset();
 }
