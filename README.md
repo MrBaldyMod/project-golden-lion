@@ -20,6 +20,7 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 <img width="1920" height="1080" alt="widescreen_compare" src="https://github.com/user-attachments/assets/0a62aa4c-bc2e-40e1-aab0-a45b8e31a32c" />
 
 - **FOV options** - Set the field of view in play from 60 to 120 degrees (70 is the game's own). Aiming and scopes zoom in from it.
+- **High frame rates** - Play at 30, 60, 90, 120, 144, 165 or 240 FPS, or unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Menus stay at 60.
 
 ### Graphics
 
@@ -29,16 +30,16 @@ Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 ### Keyboard and Mouse
 Rebindable keyboard and mouse controls with direct mouse aim, adjustable sensitivity and aim slowdown.
 
+- **Movement** - Diagonals move at full speed, and holding Left Shift walks at an adjustable speed (10-90%).
+
 - **Mouse in the menus** - A pointer in the main menu, the mission log and the pause screen. Hover to select, click to enter, right-click to go back, and use the wheel to scroll. The pointer hides in play, during movies and while you use the keyboard. The PC Options page works with the mouse too.
 
 ### General
 - **PC Options menu** - A PC Options box on the in-game Options screen opens a page of display, sound, mouse and keybind settings. Changes apply at once, without a restart, and are saved to `settings.toml`.
-- **Quit from the main menu** - Backspace on the main menu
+- **Esc goes back in menus** - Esc acts as Back in the menus and pauses in play. On the main menu, Esc or Backspace asks to quit the game.
 
 ## Coming Soon
 
-- Unlocked FPS
-- Movement fixes
 - Shader compilation
 - Metrics display
 - Custom UI elements
@@ -82,6 +83,7 @@ Run `build.bat`. The first build recompiles the game and takes a while. The exe 
 
 - [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp), the recompiler and runtime this is built on.
 - [MOHRS-XBERecomp](https://github.com/neonoxd/MOHRS-XBERecomp) for reference and inspiration.
+- [moh-frontline-decomp](https://github.com/kyleckroeger/moh-frontline-decomp), the GameCube decompilation, for names and research.
 - [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) for the overridable function layout and instruction hooks.
 - [Zydis](https://github.com/zyantific/zydis) for decoding x86 instructions.
 - [toml++](https://github.com/marzer/tomlplusplus) for the configs.
