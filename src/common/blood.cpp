@@ -83,7 +83,7 @@ constexpr uint32_t kChildren = 0x30;              // manager: first bin (its sce
 constexpr uint32_t kPrev = 4, kNext = 8, kCount = 0x1C, kHead = 0x20, kMaterial = 0x28;
 constexpr uint32_t kBuildMaterial = 0x4AD10;      // thiscall on the material, the texture header
 constexpr uint32_t kDecal = 0x68, kDecalNext = 0x60;
-constexpr uint32_t kMaxSplats = 128;
+constexpr uint32_t kMaxSplats = kSplatsMax;  // the ring's room; blood_splats of it are used
 constexpr uint32_t kMaxTextures = 8;
 
 // how the splats are made
@@ -120,6 +120,8 @@ std::vector<uint32_t> g_textures;  // texture headers (contiguous memory)
 std::vector<int> g_kinds;          // each texture's kind
 std::vector<uint32_t> g_bins;      // our bins (system region), one per texture
 Splat g_splats[kMaxSplats];
+uint32_t g_ring = 0;     // splats kept: blood_splats, taken when the splats are first made
+bool g_manager = false;  // the decal manager's Init has run
 uint32_t g_next = 0;
 bool g_loaded = false;
 std::mt19937 g_rng{std::random_device{}()};
@@ -347,8 +349,8 @@ void Relink() {
         ::kernel::W32(b + kHead, 0);
         ::kernel::W32(b + kCount, 0);
     }
-    for (uint32_t k = 0; k < kMaxSplats; k++) {
-        const Splat& s = g_splats[(g_next + kMaxSplats - 1 - k) % kMaxSplats];
+    for (uint32_t k = 0; k < g_ring; k++) {
+        const Splat& s = g_splats[(g_next + g_ring - 1 - k) % g_ring];
         if (!s.used || s.bin >= g_bins.size()) continue;
         uint32_t b = g_bins[s.bin];
         ::kernel::W32(s.decal + kDecalNext, ::kernel::R32(b + kHead));
@@ -452,6 +454,15 @@ bool LineTest(X86Context& ctx, V3 a, V3 b, Contact& out) {
 
 // ---- placing ----
 
+bool Enabled() { return std::atomic_ref<bool>(g_enabled).load(std::memory_order_relaxed); }
+
+// the splats' vertex colour: white dimmed by blood_brightness
+uint32_t Colour() {
+    uint32_t pct = std::clamp(g_brightness, kBrightnessMin, 100u);
+    uint32_t g = (255 * pct + 50) / 100;
+    return 0xFF000000u | g << 16 | g << 8 | g;
+}
+
 // a bin of that kind at random, or of any kind if there is none of it
 int PickBin(int kind) {
     std::vector<uint32_t> of;
@@ -499,7 +510,7 @@ float Place(X86Context& ctx, V3 p, V3 n, float size, int kind) {
     if (!fits) return 0;
     size /= kFitShrink;
     Splat& s = g_splats[g_next];
-    g_next = (g_next + 1) % kMaxSplats;
+    g_next = (g_next + 1) % g_ring;
     s.used = true;
     s.bin = uint32_t(bin);
     V3 centre = p + n * kRaise;
@@ -515,7 +526,7 @@ float Place(X86Context& ctx, V3 p, V3 n, float size, int kind) {
         WF(v, corner[k].x);
         WF(v + 4, corner[k].y);
         WF(v + 8, corner[k].z);
-        ::kernel::W32(v + 0xC, 0xFFFFFFFF);
+        ::kernel::W32(v + 0xC, Colour());
         WF(v + 0x10, uv[k][0]);
         WF(v + 0x14, uv[k][1]);
     }
@@ -579,17 +590,19 @@ void GroundSplat(X86Context& ctx, const Hit& h) {
             size <= 0 ? "doesn't fit," : size < want ? "shrunk to" : "placed,", size, want);
 }
 
-}  // namespace
-
-void DecalsInit(X86Context& ctx) {
+// the textures, our bins and their splats, made the first time blood is on after the decal manager's Init; our bins
+// joined to its children. False while there is nothing to place splats with.
+bool Ready(X86Context& ctx) {
+    if (!g_manager) return false;
     if (!g_loaded) LoadTextures();
     if (!g_scratch) g_scratch = mem::AllocSystem(0x100, 16);
-    if (g_textures.empty()) return;
+    if (g_textures.empty() || !g_scratch) return false;
     uint32_t model = kManager + kBins + (kGameBins - 1) * kBinBytes;
     if (g_bins.empty()) {
-        uint32_t decals = mem::AllocSystem(kMaxSplats * kDecal, 16);
-        if (!decals) return;
-        for (uint32_t i = 0; i < kMaxSplats; i++) g_splats[i].decal = decals + i * kDecal;
+        g_ring = std::clamp(g_splats_kept, kSplatsMin, kSplatsMax);
+        uint32_t decals = mem::AllocSystem(g_ring * kDecal, 16);
+        if (!decals) return false;
+        for (uint32_t i = 0; i < g_ring; i++) g_splats[i].decal = decals + i * kDecal;
         for (uint32_t tex : g_textures) {
             uint32_t bin = mem::AllocSystem(kBinBytes, 16);
             if (!bin) break;
@@ -602,14 +615,32 @@ void DecalsInit(X86Context& ctx) {
             ctx.ecx = ecx;
             g_bins.push_back(bin);
         }
-        LOGR("blood: %zu splat bins made from bin %u", g_bins.size(), kGameBins - 1);
+        LOGR("blood: %zu splat bins made from bin %u, %u splats kept", g_bins.size(), kGameBins - 1, g_ring);
+        // the scene node part of the model (vtable, its data before the material)
+        for (uint32_t bin : g_bins) {
+            std::memcpy(::kernel::HostPtr(bin), ::kernel::HostPtr(model), kMaterial);
+            if (!InChildren(bin)) Link(bin);
+        }
+        Relink();
     }
-    // the scene node part of the model (vtable, its data before the material) may change with the level
-    for (uint32_t bin : g_bins) {
-        std::memcpy(::kernel::HostPtr(bin), ::kernel::HostPtr(model), kMaterial);
-        if (!InChildren(bin)) Link(bin);
-    }
-    Relink();
+    return !g_bins.empty();
+}
+
+}  // namespace
+
+bool g_enabled = true;
+uint32_t g_splats_kept = kSplatsDefault;
+uint32_t g_brightness = 100;
+
+void DecalsInit(X86Context& ctx) {
+    g_manager = true;
+    if (Enabled()) Ready(ctx);
+}
+
+bool Hidden(uint32_t bin) {
+    if (Enabled() || std::find(g_bins.begin(), g_bins.end(), bin) == g_bins.end()) return false;
+    if (::kernel::R32(bin + kHead)) DecalsReset();  // off: the splats go, as at a level's start
+    return true;
 }
 
 void DecalsReset() {
@@ -620,6 +651,7 @@ void DecalsReset() {
 
 void HitBegin(X86Context& ctx, uint32_t soldier, uint32_t bullet, uint32_t collision) {
     g_hit = {};
+    if (!Enabled()) return;  // blood off: nothing of this runs
     uint32_t contact = collision ? ::kernel::R32(collision + kContact) : 0;
     if (!contact || !bullet) return;
     g_hit.active = true;
@@ -656,6 +688,7 @@ void HitEnd(X86Context& ctx) {
     g_hit.active = false;
     HIT_LOG("blood: hit soldier %08X part %u (%s) at %.2f %.2f %.2f, bullet %.2f %.2f %.2f; damage %d", h.soldier, h.part,
          PartName(h.part), h.point[0], h.point[1], h.point[2], h.dir[0], h.dir[1], h.dir[2], h.damage);
+    if (!Ready(ctx)) return;
     [[maybe_unused]] auto t0 = std::chrono::steady_clock::now();
     WallSplat(ctx, h);
     GroundSplat(ctx, h);

@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "blood.h"
 #include "decals.h"
 #include "fov.h"
 #include "widescreen.h"
@@ -49,7 +50,10 @@ const app::GameInfo app::kGame = {
                 {"fov", nullptr, &fov::g_fov},
                 {"widescreen", &widescreen::g_enabled, nullptr},
                 {"hud_edges", &widescreen::g_hud_edges, nullptr},
-                {"max_decals", nullptr, &decals::g_max}},
+                {"max_decals", nullptr, &decals::g_max},
+                {"blood", &blood::g_enabled, nullptr},
+                {"blood_splats", nullptr, &blood::g_splats_kept},
+                {"blood_brightness", nullptr, &blood::g_brightness}},
     .load = kbm::Load,                    // [controls] and [mouse] from the settings file's toml::table
     .save = kbm::Save,                    // writes them back into it
     .init = [] {                          // after the settings load: writes the default settings file if missing
