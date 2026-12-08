@@ -75,6 +75,27 @@ bool Cursor(float& x, float& y, float& w, float& h) {
 bool MenuUp() { return pcmenu::Overlay() || Seconds(Now() - g_menu_time) < kMenuSeconds; }
 bool KeyboardHidden() { return g_key_time.load() > g_mouse_time.load(); }
 
+// each time the pointer shows again after it was hidden (no menu, or a key pressed), the cursor starts at the
+// window's centre. g_warps counts those moves, so the pointer trackers do not take them for the user's.
+std::atomic<bool> g_recentre{true};
+std::atomic<int> g_warps{0};
+void Recentre() {
+    if (!MenuUp() || KeyboardHidden()) {
+        g_recentre = true;
+        return;
+    }
+    HWND hwnd = Hwnd();
+    RECT r;
+    if (!g_recentre.load() || !hwnd || GetForegroundWindow() != hwnd || !GetClientRect(hwnd, &r) || r.right <= 0 ||
+        r.bottom <= 0)
+        return;  // tried again once the window is in front
+    if (!g_recentre.exchange(false)) return;
+    POINT c{r.right / 2, r.bottom / 2};
+    ClientToScreen(hwnd, &c);
+    SetCursorPos(c.x, c.y);
+    g_warps++;
+}
+
 // the game's picture in a window of this size, as the renderers' BlitFrame places it
 struct Frame {
     float x, y, w, h;
@@ -688,7 +709,14 @@ void Send(X86Context& ctx, uint32_t info, int port, int button) {
 
 struct Track {
     float x = -1, y = -1;
+    int warps = 0;
     bool Moved(float nx, float ny) {
+        if (int w = g_warps.load(); w != warps) {  // recentred: where it is now is not a move
+            warps = w;
+            x = nx;
+            y = ny;
+            return false;
+        }
         bool moved = std::abs(nx - x) + std::abs(ny - y) >= 2.0f;
         if (moved) {
             x = nx;
@@ -744,6 +772,7 @@ bool Active() { return MenuUp(); }
 
 bool Pointer(float& x, float& y) {
     float w, h;
+    Recentre();
     if (!MenuUp() || KeyboardHidden() || !Cursor(x, y, w, h)) return false;
     ImVec2 d = ImGui::GetIO().DisplaySize;  // the client area, in the renderer's units
     x *= d.x / w;
@@ -994,6 +1023,7 @@ void DirectInput(X86Context& ctx, uint32_t info, int port, bool pause, const Scr
     float cx, cy, cw, ch;
     int hover = -1;
     bool moved = false;
+    Recentre();
     bool shown = !KeyboardHidden() && Cursor(cx, cy, cw, ch);
     if (shown) {
         Frame f = FrameIn(cw, ch);
@@ -1103,6 +1133,7 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
     float cx, cy, cw, ch;
     int hover = -1;
     bool moved = false;
+    Recentre();
     bool shown = !KeyboardHidden() && Cursor(cx, cy, cw, ch);
     if (shown) {
         Frame f = FrameIn(cw, ch);
