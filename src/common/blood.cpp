@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -418,10 +419,10 @@ int Test(X86Context& ctx, V3 a, V3 b, uint8_t flag, Contact* out) {
 }
 
 // the first point where a-b meets the world, from yes/no tests: halving the part known to hit
-bool Bisect(X86Context& ctx, V3 a, V3 b, V3& point) {
+bool Bisect(X86Context& ctx, V3 a, V3 b, V3& point, int steps = 12) {
     if (!Test(ctx, a, b, 1, nullptr)) return false;
     float lo = 0.0f, hi = 1.0f;
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < steps; i++) {
         float mid = 0.5f * (lo + hi);
         if (Test(ctx, a, a + (b - a) * mid, 1, nullptr)) hi = mid;
         else lo = mid;
@@ -462,17 +463,45 @@ int PickBin(int kind) {
     return int(of[std::uniform_int_distribution<size_t>(0, of.size() - 1)(g_rng)]);
 }
 
-void Place(V3 p, V3 n, float size, int kind) {
+// the overhang check: the quad's corners and edge middles (offsets tt, uu from p) must each meet the surface within
+// kFitDepth of the quad's plane, by a short line through it; else the quad hangs past an edge, around a corner or
+// over a step
+constexpr float kFitReach = 0.1f;   // each line starts this far in front of the plane and ends as far behind it
+constexpr float kFitDepth = 0.03f;  // how far off the plane a point may meet the surface
+constexpr float kFitShrink = 0.7f;  // each failed try shrinks the quad so much
+constexpr int kFitTries = 3;
+
+bool Fits(X86Context& ctx, V3 p, V3 n, V3 tt, V3 uu) {
+    const float at[8][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+    for (auto& o : at) {
+        V3 q = p + tt * o[0] + uu * o[1], hit;
+        if (!Bisect(ctx, q + n * kFitReach, q - n * kFitReach, hit, 8)) return false;
+        if (std::fabs(Dot(hit - p, n)) > kFitDepth) return false;
+    }
+    return true;
+}
+
+// a splat of that kind at p on the surface facing n, at most size wide, randomly turned; shrunk to fit the surface
+// or skipped. Gives the width placed, 0 for none.
+float Place(X86Context& ctx, V3 p, V3 n, float size, int kind) {
     int bin = PickBin(kind);
-    if (bin < 0) return;
+    if (bin < 0) return 0;
+    V3 t = Norm(Cross(std::fabs(n.z) < 0.9f ? V3{0, 0, 1} : V3{1, 0, 0}, n));
+    V3 u = Cross(n, t);
+    float a = Rand(0.0f, 6.2831853f), c = std::cos(a), sn = std::sin(a);
+    V3 tt, uu;
+    bool fits = false;
+    for (int i = 0; i < kFitTries && !fits; i++, size *= kFitShrink) {
+        tt = (t * c + u * sn) * (size * 0.5f);
+        uu = (u * c - t * sn) * (size * 0.5f);
+        fits = Fits(ctx, p, n, tt, uu);
+    }
+    if (!fits) return 0;
+    size /= kFitShrink;
     Splat& s = g_splats[g_next];
     g_next = (g_next + 1) % kMaxSplats;
     s.used = true;
     s.bin = uint32_t(bin);
-    V3 t = Norm(Cross(std::fabs(n.z) < 0.9f ? V3{0, 0, 1} : V3{1, 0, 0}, n));
-    V3 u = Cross(n, t);
-    float a = Rand(0.0f, 6.2831853f), c = std::cos(a), sn = std::sin(a);
-    V3 tt = (t * c + u * sn) * (size * 0.5f), uu = (u * c - t * sn) * (size * 0.5f);
     V3 centre = p + n * kRaise;
     const V3 corner[4] = {centre - tt - uu, centre + tt - uu, centre + tt + uu, centre - tt + uu};
     static const bool flip = [] {
@@ -491,6 +520,7 @@ void Place(V3 p, V3 n, float size, int kind) {
         WF(v + 0x14, uv[k][1]);
     }
     Relink();
+    return size;
 }
 
 void WallSplat(X86Context& ctx, const Hit& h) {
@@ -512,9 +542,11 @@ void WallSplat(X86Context& ctx, const Hit& h) {
              c.normal.y, c.normal.z, c.decal);
         return;
     }
-    Place(c.point, c.normal, kSize * Rand(0.8f, 1.25f), kWall);
-    HIT_LOG("blood:   wall splat %.2f m behind at %.2f %.2f %.2f, normal %.2f %.2f %.2f, decal type %d", dist, c.point.x,
-         c.point.y, c.point.z, c.normal.x, c.normal.y, c.normal.z, c.decal);
+    float want = kSize * Rand(0.8f, 1.25f);
+    [[maybe_unused]] float size = Place(ctx, c.point, c.normal, want, kWall);
+    HIT_LOG("blood:   wall splat %.2f m behind at %.2f %.2f %.2f, normal %.2f %.2f %.2f: %s %.2f m (of %.2f)", dist,
+            c.point.x, c.point.y, c.point.z, c.normal.x, c.normal.y, c.normal.z,
+            size <= 0 ? "doesn't fit," : size < want ? "shrunk to" : "placed,", size, want);
 }
 
 // a splat on the ground near the hit: a random point within kGroundRadius of a centre a little on along the bullet's
@@ -540,9 +572,11 @@ void GroundSplat(X86Context& ctx, const Hit& h) {
                 c.normal.y, c.normal.z);
         return;
     }
-    Place(c.point, c.normal, kGroundSize * Rand(0.8f, 1.3f), kGround);
-    HIT_LOG("blood:   ground splat %.2f m down at %.2f %.2f %.2f, normal %.2f %.2f %.2f", from.z - c.point.z, c.point.x,
-            c.point.y, c.point.z, c.normal.x, c.normal.y, c.normal.z);
+    float want = kGroundSize * Rand(0.8f, 1.3f);
+    [[maybe_unused]] float size = Place(ctx, c.point, c.normal, want, kGround);
+    HIT_LOG("blood:   ground splat %.2f m down at %.2f %.2f %.2f, normal %.2f %.2f %.2f: %s %.2f m (of %.2f)",
+            from.z - c.point.z, c.point.x, c.point.y, c.point.z, c.normal.x, c.normal.y, c.normal.z,
+            size <= 0 ? "doesn't fit," : size < want ? "shrunk to" : "placed,", size, want);
 }
 
 }  // namespace
@@ -622,8 +656,10 @@ void HitEnd(X86Context& ctx) {
     g_hit.active = false;
     HIT_LOG("blood: hit soldier %08X part %u (%s) at %.2f %.2f %.2f, bullet %.2f %.2f %.2f; damage %d", h.soldier, h.part,
          PartName(h.part), h.point[0], h.point[1], h.point[2], h.dir[0], h.dir[1], h.dir[2], h.damage);
+    [[maybe_unused]] auto t0 = std::chrono::steady_clock::now();
     WallSplat(ctx, h);
     GroundSplat(ctx, h);
+    HIT_LOG("blood:   %.2f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
 }  // namespace blood
