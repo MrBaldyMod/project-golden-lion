@@ -8,6 +8,7 @@
 
 #include "core/log.h"
 #include "cpu/x86_context.h"
+#include "fov.h"
 #include "kbm.h"
 
 namespace {
@@ -15,7 +16,6 @@ namespace {
 // turn per mouse count, before zoom and [mouse] sensitivity
 constexpr float kRadiansPerCount = 0.05f * 3.14159265f / 180.0f;
 constexpr float kTwoPi = 6.28318531f;
-constexpr float kRadiansPerDegree = 3.14159265f / 180.0f;
 constexpr float kHipFov = 35.0f;  // 0x136484: the view's horizontal half-angle in degrees, unzoomed (camera 0x42790)
 
 // player (the controller's ebx)
@@ -93,18 +93,19 @@ float Zoom(uint8_t* base, uint32_t player) {
         // a scope (Springfield, Gewehr): the game's scale, (fov - 5) * 0.0333 * 0.26 + 0.04, is close to
         // tan(fov) / tan(35°) times its value at the widest view, 0.3. Easing the whole of it left full zoom about three
         // times too fast on screen, so ease only that widest value and keep the zoom's own ratio: the view then moves
-        // across the screen at one speed at every zoom level.
+        // across the screen at one speed at every zoom level. The ratio is of the views as shown, after the fov
+        // setting (fov.cpp).
         float wide = ((kHipFov - 5.0f) * RF(base, kZoomA) * RF(base, kZoomB) + RF(base, kZoomC)) * twice;
         float fov = std::clamp(RF(base, player + kZoomFov), 1.0f, 80.0f);
-        return Ease(wide) * std::tan(fov * kRadiansPerDegree) / std::tan(kHipFov * kRadiansPerDegree);
+        return Ease(wide) * fov::ViewTan(fov) / fov::ViewTan(kHipFov);
     }
     float scale = 1;
     if (!R8(base, kNoWeaponScale) && R32(base, weapon + kWeaponKind) == 2) scale = RF(base, weapon + kWeaponScale);
     return Ease(scale * twice);
 }
 
-// a zoom_in / zoom_out step multiplies the scope's magnification (tangent of the half-angle) by this; six steps cover
-// the scope's range, 35 to 5 degrees
+// a zoom_in / zoom_out step multiplies the scope's magnification as shown (tangent of the view's half-angle, after the
+// fov setting) by this; six steps cover the scope's range, 35 to 5 degrees, at the default fov
 constexpr float kZoomStep = 1.41421356f;
 
 // [controls] zoom_in / zoom_out (the wheel by default) step the scope's zoom while looking through it; the same
@@ -113,8 +114,8 @@ void ScopeZoom(uint8_t* base, uint32_t player) {
     int steps = kbm::TakeZoomSteps();
     if (!steps || !(R8(base, player + kFlagsE4) & 0x10) || (R8(base, player + kFlagsE6) & 3) != 2) return;
     float fov = RF(base, player + kScopeTarget);
-    float t = std::tan(std::clamp(fov, 1.0f, 80.0f) * kRadiansPerDegree) * std::pow(kZoomStep, float(-steps));
-    fov = std::clamp(std::atan(t) / kRadiansPerDegree, RF(base, kScopeMin), RF(base, kScopeMax));
+    float t = fov::ViewTan(std::clamp(fov, 1.0f, 80.0f)) * std::pow(kZoomStep, float(-steps));
+    fov = std::clamp(fov::GameDegrees(t), RF(base, kScopeMin), RF(base, kScopeMax));
     WF(base, player + kScopeTarget, fov);
 }
 

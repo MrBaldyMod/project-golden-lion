@@ -7,6 +7,7 @@
 #include <thread>
 #include <vector>
 
+#include "common/fov.h"
 #include "common/kbm.h"
 #include "common/menu_mouse.h"
 #include "common/pc_menu.h"
@@ -300,4 +301,60 @@ X86_FUNC(sub_0002E850) {
         ::kernel::CallGuest(ctx, kBSObjectTriggerEvent, {object, kEventWeaponReady, 0, 0, 1});  // keeps eax
     }
     WeaponKeys(ctx, base, player, object);
+}
+
+// Field of view (src/common/fov.cpp, docs/input.md). The camera's view setter (thiscall, ecx = the camera; horizontal
+// and vertical half-angles in radians) is called every frame for each player's camera (player +0x7C0) from the
+// player's +0x538: by the player update (0x64171) and the camera loop (0x44287, the vertical halved in split screen),
+// and for the main camera 0x2FBEA0 from player 1's (0x4436C). Only those calls take the fov setting; the vertical
+// keeps the game's own proportion to the horizontal (in tangents).
+X86_EXTERN_FUNC(__imp__sub_00042790);
+X86_FUNC(sub_00042790) {
+    uint32_t from = Read<uint32_t>(base, ctx.esp);
+    if ((from == 0x64176 || from == 0x4428C || from == 0x44371) && fov::Degrees() != fov::kDefault) {
+        float h = Read<float>(base, ctx.esp + 4), v = Read<float>(base, ctx.esp + 8);
+        float th = std::tan(h), tv = std::tan(v);
+        if (th > 0.0f && tv > 0.0f) {
+            float view = fov::ViewTan(h * (180.0f / 3.14159265f));
+            Write<float>(base, ctx.esp + 4, std::atan(view));
+            Write<float>(base, ctx.esp + 8, std::atan(view * tv / th));
+        }
+    }
+    __imp__sub_00042790(ctx, base);
+}
+
+// The sky box (CSkyBox::Draw, thiscall, the draw context): it draws a face only when the camera's forward vector points
+// toward it, dot(forward, normal) > 0 (normals at 0x147970, read only here). That holds while the view's corners stay
+// within 45 degrees of its centre (about 41 at the game's 70); a wider fov let faces in view be skipped, and the clear
+// colour showed through. While it runs, each normal becomes n + sin(a) * forward, a being the angle from the view's
+// centre to its corner: the game's own test is then dot(forward, n) > -sin(a), true for every face that can be seen.
+X86_EXTERN_FUNC(__imp__sub_00065E70);
+X86_FUNC(sub_00065E70) {
+    constexpr uint32_t kNormals = 0x147970;     // six, 16 bytes apart
+    constexpr uint32_t kGetForward = 0x59DB0;   // CCamera::GetForward (vtable 0x12F628, +0x40): camera +0x50
+    uint32_t context = Read<uint32_t>(base, ctx.esp + 4);
+    uint32_t camera = context ? Read<uint32_t>(base, context + 0xD4) : 0;
+    float saved[6][3];
+    bool widened = false;
+    if (camera && fov::Degrees() != fov::kDefault &&
+        Read<uint32_t>(base, Read<uint32_t>(base, camera) + 0x40) == kGetForward) {
+        float f[3] = {Read<float>(base, camera + 0x50), Read<float>(base, camera + 0x54),
+                      Read<float>(base, camera + 0x58)};
+        float len = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+        float th = Read<float>(base, camera + 0x2C), tv = Read<float>(base, camera + 0x30);
+        if (len > 0.0f && th > 0.0f && tv > 0.0f) {
+            float s = std::sin(std::atan(std::sqrt(th * th + tv * tv))) + 0.01f;
+            for (int i = 0; i < 6; i++)
+                for (int k = 0; k < 3; k++) {
+                    uint32_t va = kNormals + i * 16 + k * 4;
+                    saved[i][k] = Read<float>(base, va);
+                    Write<float>(base, va, saved[i][k] + s * f[k] / len);
+                }
+            widened = true;
+        }
+    }
+    __imp__sub_00065E70(ctx, base);
+    if (widened)
+        for (int i = 0; i < 6; i++)
+            for (int k = 0; k < 3; k++) Write<float>(base, kNormals + i * 16 + k * 4, saved[i][k]);
 }

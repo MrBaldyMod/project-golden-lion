@@ -102,6 +102,40 @@ the next `CycleWeapon(dir, -1)` for that player into `CycleWeapon(dir, slot)`. W
 switch (states 11 to 13 within two frames), the request is dropped. No key works on a mounted gun or through a
 scope.
 
+## Field of view
+
+`src/common/fov.{h,cpp}`, setting `fov` (horizontal degrees, 60 to 120, default 70 = the game's own; PC Options,
+Display). The game keeps each player's view as a horizontal half-angle in degrees at `+0x538`: 35 at the hip
+(`0x136484`), moved each frame toward `+0x540` (`0x61DF8`, rate `+0x544`), which is the iron-sight view or the scope's
+target `+0x53C` (5 to 35). `+0x538` is also read by game logic (`0x5D8D0`, the weapon code at `0x649CC`, the zoom
+states), so it is left alone; only the camera gets the setting.
+
+- Camera view setter `0x42790` (thiscall, ecx = camera; horizontal and vertical half-angles in radians, stores their
+  tangents at `+0x2C` / `+0x30`). The game passes `h = +0x538 × π/180` and `v = h × 0.75` (× 0.5 more in split
+  screen, `0x12D750`). Callers: `0x64171` (player update, camera `player + 0x7C0`), `0x44287` (camera loop, each
+  player's `+0x7C0`), `0x4436C` (main camera `0x2FBEA0` from player 1's `+0x538`), and `0x4482E` / `0x4489B` (reset
+  to 35 at level start).
+- `src/game/hooks.cpp` overrides it and remaps only the calls returning to `0x64176`, `0x4428C` and `0x44371`. The
+  view is a straight line in tangents through (tan 5°, tan 5°) and (tan 35°, tan(fov / 2)), identity below 5°: the
+  hip view takes the setting, a full-zoom scope is unchanged, iron sights keep about the same zoom ratio from the
+  hip. The vertical keeps the game's own tangent ratio to the horizontal. It is read each frame, so a change shows
+  at once.
+- `mouse_look.cpp` uses the shown view: the scope's mouse scale is `ease(0.3) × view(fov) / view(35)` and a wheel step
+  multiplies the shown magnification by √2 (more steps from the widest view with a wider fov).
+- The weapon model has its own view angle (`0x649CC`: `+0x538` × the weapon's `+0x3504`), untouched, so the gun does
+  not change with the setting.
+- Culling follows the setting: the scene's draw builds the camera's frustum each frame from its tangents
+  (`CFrustum::Set` `0x42A80`, from `0x72B10`, planes at camera `+0x150`), and the level geometry (the compartments'
+  portal trees) and objects (`IsPointVisible` `0x427C0`, bounding volumes) test against those planes. Both cameras are
+  set every frame (`0x441B0` from the frame loop at `0xA8463`). Nothing found culls by a fixed angle. Compartments are
+  only switched off by the level streamer reusing a buffer (`ServiceDataStreamer`, GC decomp names).
+- The sky box (`CSkyBox::Draw` `0x65E70`) draws a face only when `dot(forward, normal) > 0` (normals `0x147970`,
+  forward from `CCamera::GetForward`, vtable `0x12F628` `+0x40`, camera `+0x50`). That is enough while the view's
+  corners are within 45° of its centre (about 41° at 70); at 100 the clear colour (`FF303030`) showed through as grey
+  "walls" that came and went with the mouse. hooks.cpp overrides it: while it runs each normal is `n + sin(a) ×
+  forward` (a = the angle to the view's corner, from the camera's tangents), so the test becomes `dot > -sin(a)`.
+  Off at the default fov.
+
 ## Settings file
 
 `src/common/settings.default.toml` holds every default. CMake embeds it in the exe (`settings_default.h`,
