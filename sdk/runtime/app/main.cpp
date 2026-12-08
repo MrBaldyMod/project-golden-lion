@@ -10,6 +10,7 @@
 #include <timeapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cwchar>
@@ -223,11 +224,18 @@ uint32_t RefreshRate() {
 
 }  // namespace
 
+namespace {
+std::atomic<uint32_t> g_title_fps{0};  // LimitFps
+}  // namespace
+
+void LimitFps(uint32_t fps) { g_title_fps.store(fps, std::memory_order_relaxed); }
+
 void Pace() {
     using clock = std::chrono::steady_clock;
     static clock::time_point next = clock::now();
     uint32_t cap = Get().fps_cap;
     if (cap == kFpsCapRefresh) cap = RefreshRate();
+    if (uint32_t title = g_title_fps.load(std::memory_order_relaxed); title && (!cap || title < cap)) cap = title;
     auto now = clock::now();
     if (!cap) {
         next = now;

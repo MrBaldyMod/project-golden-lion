@@ -28,6 +28,36 @@ call = "MohfLookOnFoot"
 at = 0x62A4B  # mounted gun: before yaw +0x528 and pitch +0x52C are stepped and limited
 call = "MohfLookMounted"
 
+# by hand, docs/frame_rate.md: frame rates above 60 (src/common/frame_rate.cpp), each right after the game truncated
+# the frame's delta to whole ticks in eax
+[[hook]]
+at = 0xA8474  # gameplay frame: the level timer's ticks
+call = "MohfLevelTimerTicks"
+
+[[hook]]
+at = 0xA854E  # gameplay frame: the pause screen's ticks
+call = "MohfPauseTicks"
+
+[[hook]]
+at = 0x6EC6E  # thrown object: its fuse
+call = "MohfFuseTicks"
+
+[[hook]]
+at = 0x6DE04  # tank AI: its path node countdown
+call = "MohfTankTicks"
+
+[[hook]]
+at = 0x5DDB5  # player: the landing sounds' countdown
+call = "MohfLandingTicks"
+
+[[hook]]
+at = 0x74C3B  # scene: a collision exclusion's countdown
+call = "MohfExclusionTicks"
+
+[[hook]]
+at = 0x99596  # weapon update: just fired, its refire timer set
+call = "MohfRefireTime"
+
 [functions]
 0x12575C = ""  # by hand: XPP code reached only through the pointer at 0x1255CC (XPP_MemoryUnitType + 0x14)
 

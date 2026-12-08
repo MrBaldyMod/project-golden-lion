@@ -393,17 +393,17 @@ std::vector<Row> Rows(int tab) {
                             },
                             nullptr});
             rows.push_back({"Frame rate limit",
-                            "The game runs at 60 frames a second, as on the console. Higher rates need frame "
-                            "pacing work first.",
+                            "The most frames a second in play. The console ran at 60. Menus stay at 60, or 30. "
+                            "With vertical sync on, the monitor's refresh rate is the most.",
                             [&s] {
-                                if (s.fps_cap == 0) return std::string("Unlimited");
+                                if (s.fps_cap == 0) return std::string("Unlocked");
                                 if (s.fps_cap == app::kFpsCapRefresh) return std::string("Monitor refresh");
                                 return std::to_string(s.fps_cap) + " FPS";
                             },
                             nullptr,
                             [&s](int dir) {
                                 uint32_t v = s.fps_cap;
-                                Cycle(v, std::vector<uint32_t>{30, 60}, dir);
+                                Cycle(v, std::vector<uint32_t>{30, 60, 90, 120, 144, 165, 240, 0}, dir);
                                 if (v != s.fps_cap) {
                                     s.fps_cap = v;
                                     g_changed = true;
