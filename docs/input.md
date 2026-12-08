@@ -258,6 +258,29 @@ for look a squared curve. That is why the mouse-as-stick feels wrong.
   ±`+0x524`).
 - Sounds `0x16`/`0x17` start and stop with the turning.
 
+## Movement
+
+**On foot** (player controller, `0x62E14`–`0x63060`, `ebx` = player). Per frame:
+- strafe = action `8` / 128, forward = −action `7` / 128 (`0x13644C`)
+- On the ground the move is set directly, with no limit on its length (`0x62F03`):
+  - `+0x90` = strafe × `0x1B8DB8`. That global is set to 0.0918 at startup (`0xDB480`).
+  - `+0x94` = forward × 0.0918 (`0x136454`) going forward, × 0.0667 (`0x136458`) going back. Backwards is 27% slower
+    by design.
+  - "On the ground" is the flag at `[esp+0x1C]`, from a ray cast down at the top of the controller (`0x61C95`,
+    `+0x4E4 & 2`).
+- In the air the actions accelerate the move instead: `+= input × 0.0918 × 0.1`, then the length is held to 0.0918
+  (`0x62F58`).
+- Ladders and similar read action `7` alone (`0x62255`–`0x6239B`, calls `0x5DBE0` / `0x5DC30`).
+
+A stick goes through the chain above. A full stick gives 128 left and forward but only 126 right and back (the byte
+reaches 0 but only 255, and back needs −32768). At 45° a real stick gives each axis about 0.707 before the dead
+zones, so roughly 0.6 after them: a little slower than straight.
+
+**Keyboard** (`KeyboardPad` in `src/common/kbm.cpp`). One key is a full stick. Two keys give each axis 1/√2 of its
+full action value: 90 for the 128 sides and 89 for the 126 sides, from stick values 25442 and 25700, each in the
+middle of its range. Forward diagonals then match a full stick to within about 1%. Back diagonals come out between
+back and forward (0.0795), as a stick at 45° does.
+
 ## Plan: mouse look and movement done properly
 
 Medal of Honor: Rising Sun was built on this engine, and its PC port's approach suits it:
@@ -272,7 +295,5 @@ Medal of Honor: Rising Sun was built on this engine, and its PC port's approach 
 
   The game's clamps and wraps run after the hook. Follow the game's invert setting (`0x1B8056`), and reuse its own
   zoom factor (above).
-- **Keyboard movement.** Find how the move actions turn stick values into speed (dead zone, any byte quantisation,
-  any length clamp). Then set each axis so full and diagonal movement come out at the intended speed, instead of
-  ±1 per axis.
+- **Keyboard movement.** Done: see "Movement" above.
 - **Esc.** Make it Back in menus and Start (pause) in play, using the game's own "in the front end" state.
