@@ -115,5 +115,8 @@ extern const GameInfo kGame;
 
 // sleeps out the rest of the frame for the fps cap
 void Pace();
+// the title's own limit for the frames it presents from now on, below the fps cap (0: none, the fps cap alone); any
+// thread
+void LimitFps(uint32_t fps);
 
 }  // namespace app

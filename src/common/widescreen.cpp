@@ -26,6 +26,7 @@ constexpr float kNarrow = 4.0f / 3.0f, kWide = 16.0f / 9.0f;
 constexpr uint32_t kZAlways = 0x207;            // NV2A depth function
 constexpr uint32_t kPaused = 0x2FA370 + 0x6C;   // byte: the game is paused (0x70B70)
 constexpr int64_t kPlayMs = 500;                // a player's camera set this recently: in play
+constexpr float kLeftMargin = 0.1f;             // of the width: the HUD's left margin (typed text at x 40)
 
 std::atomic<int64_t> g_camera_ms{-1000000};
 std::atomic<float> g_shown{kNarrow};  // the shape the last frame was shown at
@@ -142,8 +143,12 @@ public:
         // compass) is squeezed toward the left edge instead, one wholly right of it (the ammo) toward the right, so
         // each half of the 4:3 HUD sits against its side of the frame, margins included; a draw across the middle
         // (the crosshair, centred messages) stays in the middle
+        // (the crosshair, centred messages) stays in the middle. Text from the left margin that runs past the middle
+        // (the typed mission place and time above the compass, x 40) stays with the left half: one starting within
+        // the margin and centred well left of the middle
         if (edges_ && sp.hi < mid) screen[1] = 0.0f;
         else if (edges_ && sp.lo > mid) screen[1] = w;
+        else if (edges_ && sp.lo < w * kLeftMargin && sp.lo + sp.hi < mid * 1.8f) screen[1] = 0.0f;
     }
 
     float PresentAspect(float aspect) override {

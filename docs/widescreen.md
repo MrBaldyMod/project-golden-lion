@@ -61,7 +61,9 @@ makes the renderer D3D12 whatever `renderer` says (the SDK's rule).
   margins, keeping its shape. The HUD is drawn as separate small draws (crosshair, four compass pieces, the bullet
   icon, one per number string in a capture), so each piece moves as a whole. Draws across the middle (crosshair,
   centred messages, subtitles, full-screen overlays) stay centred. Paused, nothing moves (the pause text would
-  split). Anything else in play drawn wholly on one side moves with the HUD.
+  split). Anything else in play drawn wholly on one side moves with the HUD. A draw starting in the left 10% and
+  centred left of 45% of the width also goes with the left half: the typed mission place and time (x 40, above the
+  compass) jumped back to the middle 4:3 once a line crossed the middle (2026-12-08, not yet confirmed).
 - `PresentAspect` is asked by `BlitFrame` at each present: 16:9 for a wide frame, else 4:3. A present with no
   draws since the last keeps the shape. The log has `widescreen: frames shown at <aspect>` on each change.
 - `widescreen::Picture` is the game's 4:3 picture in the window as it is shown (the whole frame at 4:3, the middle
