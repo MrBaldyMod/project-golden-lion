@@ -114,16 +114,37 @@ constexpr uint32_t kPaused = 0x2FA370 + 0x6C;         // byte: the game is pause
 constexpr uint32_t kLockedPort = 0x1479DC;            // the port that paused the game, -1 for any
 constexpr uint32_t kProcessEvent = 0x4F0B0;           // UISProcessEvent(info, port + 1, button, count, values, all)
 constexpr uint32_t kMeasure = 0x9A820;                // jmp 0x9A4C0 (font data, text, &x, &y, &w, &h)
+constexpr uint32_t kPrint = 0x45AC0;                  // thiscall, ecx = the font: (float x, float y, char* text)
 constexpr uint32_t kUisMagic = 0x5549535F;            // 'UIS_'
 // UIS info: +0x24 current screen, +0x2C screen count, +0x30 screens (12 bytes: +0 group, +2 id, +8 data),
 // +0x50 modal count, +0x54 modals (40 bytes: +0x24 id, +0x26 group)
 // the studio's buttons (0x51690): Start and A 7, Back 1, d-pad 2 up 3 down 4 left 5 right, B 6 and 9
 constexpr int kUp = 2, kDown = 3, kLeft = 4, kRight = 5, kSelect = 7, kBack = 6, kBack2 = 9;
 
+// The readable regions VirtualQuery found, kept until the next studio input (ForgetRegions): the pointer reads
+// thousands of guest values a frame, and a system call for each cost the pause screen frames. Game thread only.
+struct Region {
+    uint32_t from, to;  // guest addresses, to exclusive
+};
+Region g_regions[32];
+uint32_t g_region_count = 0, g_region_next = 0;
+void ForgetRegions() { g_region_count = g_region_next = 0; }
+
 bool Committed(uint32_t va) {
+    for (uint32_t i = 0; i < g_region_count; i++)
+        if (va >= g_regions[i].from && va < g_regions[i].to) return true;
     MEMORY_BASIC_INFORMATION mi;
-    return VirtualQuery(kernel::g_base + va, &mi, sizeof(mi)) == sizeof(mi) && mi.State == MEM_COMMIT &&
-           !(mi.Protect & (PAGE_NOACCESS | PAGE_GUARD));
+    if (VirtualQuery(kernel::g_base + va, &mi, sizeof(mi)) != sizeof(mi) || mi.State != MEM_COMMIT ||
+        (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+        return false;
+    int64_t base = static_cast<uint8_t*>(mi.BaseAddress) - kernel::g_base;  // may start below the guest's 4 GB
+    uint64_t from = uint64_t(std::max<int64_t>(base, 0));
+    uint64_t to = std::min<uint64_t>(uint64_t(std::max<int64_t>(base + int64_t(mi.RegionSize), 0)), 0xFFFFFFFFull);
+    if (to <= from) return true;
+    g_regions[g_region_next] = {uint32_t(from), uint32_t(to)};
+    g_region_next = (g_region_next + 1) % std::size(g_regions);
+    g_region_count = std::min<uint32_t>(g_region_count + 1, std::size(g_regions));
+    return true;
 }
 bool Readable(uint32_t va, uint32_t size = 4) {
     if (!kernel::g_base || va < 0x10000 || va + size < va) return false;
@@ -204,6 +225,33 @@ const Known kKnown[] = {
     // the "Abort Mission?" box (C5: 0 C7, 1 C6), then the page (C1: 0 CONTINUE C2, 1 QUIT C3)
     {16, 21, 2, {{5, 0x70, {7, 6}, -1}, {1, 0x74, {2, 3}, 0}}},
 };
+
+// the pause page's OPTIONS, added between CONTINUE and QUIT (docs/pc_menu.md): it opens the PC options page. The page's
+// list is C1 (+0x74 the index: 0 CONTINUE C2, 1 QUIT C3), shown while C1 is enabled and the abort question (C5) is not.
+// The script paints the highlighted text red (230, 60, 60) and the other grey (100, 100, 100), through the text
+// records at each item's state +0x74 (colour as floats at +0x14..+0x20), and pulses the highlighted one's alpha
+// (state +0x48, UIS rate action 0x24). While OPTIONS is highlighted the font print hook prints both grey (the game's
+// state is left alone: its index stays where it was and its pulse runs on, unseen).
+constexpr int kPauseOptions = -3;  // OPTIONS' item number
+constexpr int kPauseList = 1, kPauseContinue = 2, kPauseQuit = 3, kPauseAbort = 5;
+constexpr uint32_t kPauseIndex = 0x74, kPausePainted = 0x78;
+std::atomic<bool> g_pause_options{false};  // OPTIONS is highlighted
+std::atomic<int> g_pause_index{-1};        // the page's index (0 CONTINUE, 1 QUIT), -1 while the page is not up
+std::atomic<int> g_pause_request{0};       // from the keyboard (pcmenu::Pad): a PauseMove, 0 none
+int64_t g_pause_since = 0;                 // when OPTIONS was highlighted: its pulse
+uint32_t g_pause_states[4] = {};           // C0..C3's states while the page is up, else 0
+std::atomic<int64_t> g_pause_time{0};      // the pause studio's last input with the page up
+constexpr double kPauseSeconds = 0.2;      // the page counts as up this long after
+bool PauseFresh() { return Seconds(Now() - g_pause_time) < kPauseSeconds; }
+// what the font printed this frame, in the guest's screen pixels: CONTINUE (to place OPTIONS), OPTIONS (for the pointer)
+struct Printed {
+    bool valid = false;
+    float x = 0, y = 0;     // where it was printed
+    float mx = 0, my = 0;   // the measure's offset
+    float w = 0, h = 0;
+};
+Printed g_continue_text, g_options_text;
+bool g_printing_options = false;
 
 // the Options screen (pc_menu.cpp): its Controller box, and the PC box added beside it
 constexpr uint32_t kOptions[3] = {23, 14, 2};
@@ -557,6 +605,11 @@ std::vector<Item> Place(const Screen& s, const Space& space) {
         const float* b = pcmenu::BoxRect();
         items.push_back({kPcBox, {ShellToUnit(space, {b[0], b[1], b[2], b[3]})}});
     }
+    if (g_pause_index >= 0 && PauseFresh() && g_options_text.valid) {  // the pause page's OPTIONS, as it was printed
+        const Printed& t = g_options_text;
+        float x0 = t.x + t.mx, y0 = t.y + t.my;
+        items.push_back({kPauseOptions, {{x0 / space.w, y0 / space.h, (x0 + t.w) / space.w, (y0 + t.h) / space.h}}});
+    }
     return items;
 }
 
@@ -582,6 +635,7 @@ int Current(const Screen& s, const Choices** list) {
         for (const Choices& c : s.known->lists) {
             if (c.control >= int(s.count) || !Enabled(s.states[size_t(c.control)])) continue;
             *list = &c;
+            if (c.control == kPauseList && g_pause_options) return kPauseOptions;
             int32_t index = int32_t(R32(s.states[size_t(c.control)] + c.index));
             return index >= 0 && index < int(c.items.size()) ? c.items[size_t(index)] : -1;
         }
@@ -865,14 +919,13 @@ void Transform(uint32_t action, uint32_t transform) {
     else if (action == 2 && !g_drawing.empty()) g_drawing.pop_back();
 }
 
-void TextPrinted(X86Context& ctx, uint32_t font, float x, float y, uint32_t text) {
-    if (g_drawing.empty() || g_text_states.empty()) return;
-    bool wanted = false;
-    for (uint32_t state : g_drawing)
-        if (g_text_states.count(state)) wanted = true;
-    if (!wanted || !Readable(font + 0x24) || !Readable(text) || !std::isfinite(x) || !std::isfinite(y)) return;
+namespace {
+
+// a string's size in a font, with the game's measure: the offset from the print position and the size, in pixels
+bool Measure(X86Context& ctx, uint32_t font, uint32_t text, Printed& m) {
+    if (!Readable(font + 0x24) || !Readable(text)) return false;
     uint32_t data = kernel::R32(font + 0x24);
-    if (!Readable(data)) return;
+    if (!Readable(data)) return false;
     uint32_t saved = ctx.esp;
     ctx.esp = (ctx.esp - 0x40) & ~0xFu;
     uint32_t out = ctx.esp;
@@ -880,9 +933,66 @@ void TextPrinted(X86Context& ctx, uint32_t font, float x, float y, uint32_t text
     ctx.esp -= 0x10;
     kernel::CallGuest(ctx, kMeasure, {data, text, out, out + 4, out + 8, out + 12});
     ctx.esp = saved;
-    float mx = RF(out), my = RF(out + 4), w = RF(out + 8), h = RF(out + 12);
-    if (w <= 0 || w > 4000 || h < 0 || h > 4000) return;
-    if (h == 0) h = 16;
+    m.mx = RF(out);
+    m.my = RF(out + 4);
+    m.w = RF(out + 8);
+    m.h = RF(out + 12);
+    if (m.w <= 0 || m.w > 4000 || m.h < 0 || m.h > 4000) return false;
+    if (m.h == 0) m.h = 16;
+    return true;
+}
+
+uint32_t FloatBits(float f) {
+    uint32_t u;
+    std::memcpy(&u, &f, 4);
+    return u;
+}
+
+}  // namespace
+
+namespace {
+
+// a pause page item's text colour as the text draw (0x52A40) makes one: the record's colour (0..255) times the
+// parents' colour (C0 and C1: state +0x3C..+0x48), alpha halved. Red pulses as the script's items do: alpha 1 to 0.4
+// over 0.45 s and back over 0.6 s.
+uint32_t PauseColour(bool red) {
+    float rgba[4] = {100, 100, 100, 254};
+    if (red) {
+        rgba[0] = 230;
+        rgba[1] = rgba[2] = 60;
+        double t = std::fmod(Seconds(Now() - g_pause_since), 1.05);
+        rgba[3] *= float(t < 0.45 ? 1.0 - 0.6 * t / 0.45 : 0.4 + 0.6 * (t - 0.45) / 0.6);
+    }
+    for (int p = 0; p <= kPauseList; p++)
+        for (int i = 0; i < 4; i++) rgba[i] *= RF(g_pause_states[p] + 0x3C + i * 4);
+    rgba[3] *= 0.5f;
+    uint32_t colour = 0;
+    for (int i = 0; i < 4; i++) colour |= uint32_t(std::clamp(rgba[i], 0.0f, 255.0f)) << (i * 8);
+    return colour;
+}
+
+// 0x45B10 sets a font's colour: font +0x1C and its data's +0x20
+void SetFontColour(uint32_t font, uint32_t colour) {
+    kernel::W32(font + 0x1C, colour);
+    kernel::W32(kernel::R32(font + 0x24) + 0x20, colour);
+}
+
+}  // namespace
+
+void TextPrinted(X86Context& ctx, uint32_t font, float x, float y, uint32_t text) {
+    // OPTIONS highlighted: CONTINUE and QUIT print grey, whatever the script painted (the text draw set the font's
+    // colour just before)
+    if (!g_printing_options && !g_drawing.empty() && g_pause_options && PauseFresh() && Readable(font + 0x24) &&
+        (g_drawing.back() == g_pause_states[kPauseContinue] || g_drawing.back() == g_pause_states[kPauseQuit]))
+        SetFontColour(font, PauseColour(false));
+    if (g_printing_options || g_drawing.empty() || g_text_states.empty()) return;
+    bool wanted = false;
+    for (uint32_t state : g_drawing)
+        if (g_text_states.count(state)) wanted = true;
+    if (!wanted || !std::isfinite(x) || !std::isfinite(y)) return;
+    Printed m;
+    if (!Measure(ctx, font, text, m)) return;
+    float mx = m.mx, my = m.my, w = m.w, h = m.h;
     Text t{g_drawing, {x + mx, y + my, x + mx + w, y + my + h}};
     if (g_printed.size() < 512) g_printed.push_back(std::move(t));
     static int told = 0;
@@ -891,6 +1001,75 @@ void TextPrinted(X86Context& ctx, uint32_t font, float x, float y, uint32_t text
         LOGR("menu mouse: text \"%.24s\" at %.1f, %.1f: %.1f x %.1f (offset %.1f, %.1f)",
              reinterpret_cast<const char*>(kernel::HostPtr(text)), x, y, w, h, mx, my);
     }
+}
+
+void TextDone(X86Context& ctx, uint32_t font, float x, float y, uint32_t text) {
+    if (g_printing_options || g_drawing.empty() || !g_pause_states[kPauseQuit] || !PauseFresh() || !std::isfinite(x) ||
+        !std::isfinite(y))
+        return;
+    uint32_t drawing = g_drawing.back();
+    if (drawing == g_pause_states[kPauseContinue]) {  // CONTINUE: OPTIONS goes after QUIT, between the two
+        g_continue_text = {};
+        g_continue_text.valid = Measure(ctx, font, text, g_continue_text);
+        g_continue_text.x = x;
+        g_continue_text.y = y;
+        return;
+    }
+    if (drawing != g_pause_states[kPauseQuit] || !g_continue_text.valid) return;
+    Printed quit;
+    if (!Measure(ctx, font, text, quit)) return;
+    const Printed& c = g_continue_text;
+    g_continue_text.valid = false;
+
+    // the string, on the guest's stack below this call's
+    uint32_t saved = ctx.esp;
+    ctx.esp = (ctx.esp - 0x40) & ~0xFu;
+    uint32_t str = ctx.esp;
+    static const char kLabel[] = "OPTIONS";
+    std::memcpy(kernel::HostPtr(str), kLabel, sizeof(kLabel));
+    // a little larger than the game's items: the font's scale (font data +0x38, +0x3C, which the text draw sets before
+    // each print), put back afterwards
+    constexpr float kScale = 1.15f;
+    uint32_t data = kernel::R32(font + 0x24);
+    if (!Readable(data + 0x38, 8)) {
+        ctx.esp = saved;
+        return;
+    }
+    uint32_t old_sx = kernel::R32(data + 0x38), old_sy = kernel::R32(data + 0x3C);
+    kernel::W32(data + 0x38, FloatBits(RF(data + 0x38) * kScale));
+    kernel::W32(data + 0x3C, FloatBits(RF(data + 0x3C) * kScale));
+    auto unscale = [&] {
+        kernel::W32(data + 0x38, old_sx);
+        kernel::W32(data + 0x3C, old_sy);
+    };
+    Printed o;
+    if (!Measure(ctx, font, str, o)) {
+        unscale();
+        ctx.esp = saved;
+        return;
+    }
+    // centred between the two, and on CONTINUE's line
+    float centre = ((c.x + c.mx + c.w / 2) + (x + quit.mx + quit.w / 2)) / 2;
+    o.x = centre - o.mx - o.w / 2;
+    o.y = c.y + c.my + c.h / 2 - o.my - o.h / 2;
+
+    // its colour as the game's items have theirs: red and pulsing while highlighted, else grey
+    uint32_t colour = PauseColour(g_pause_options);
+    // the font's colour, put back afterwards
+    uint32_t old_font = kernel::R32(font + 0x1C), old_data = kernel::R32(data + 0x20);
+    SetFontColour(font, colour);
+    g_printing_options = true;
+    uint32_t ecx = ctx.ecx;
+    ctx.ecx = font;
+    kernel::CallGuest(ctx, kPrint, {FloatBits(o.x), FloatBits(o.y), str});
+    ctx.ecx = ecx;
+    g_printing_options = false;
+    kernel::W32(font + 0x1C, old_font);
+    kernel::W32(data + 0x20, old_data);
+    unscale();
+    ctx.esp = saved;
+    o.valid = true;
+    g_options_text = o;
 }
 
 namespace {
@@ -1061,13 +1240,78 @@ void DirectInput(X86Context& ctx, uint32_t info, int port, bool pause, const Scr
     Publish(pause, s, data, entry, cur, space, std::move(view));
 }
 
+// ---- the pause page's OPTIONS ----
+
+// to CONTINUE, OPTIONS or QUIT (target: kPauseContinue, kPauseOptions, kPauseQuit), and select it. The game's own
+// browse events (one a call) move between CONTINUE and QUIT, with its sound and painting; OPTIONS is entered with a
+// browse event towards the other item, for the sound, then painted over.
+void PauseGo(X86Context& ctx, uint32_t info, int port, const Screen& s, int target, bool select) {
+    int index = int32_t(R32(s.states[kPauseList] + kPauseIndex)) == 1 ? 1 : 0;
+    if (target == kPauseOptions) {
+        if (!g_pause_options) {
+            Send(ctx, info, port, index == 0 ? kRight : kLeft);
+            g_pause_options = true;
+            g_pause_since = Now();
+        }
+        if (select) pcmenu::OpenPagePaused();
+        return;
+    }
+    int want = target == kPauseQuit ? 1 : 0;
+    int toward = want ? kRight : kLeft;
+    if (g_pause_options) {
+        g_pause_options = false;
+        // the script paints (and sounds) only when its index differs from the one it painted last (C1 +0x78): a
+        // browse event towards an end it is already at then repaints it
+        if (index == want) kernel::W32(s.states[kPauseList] + kPausePainted, uint32_t(1 - want));
+        Send(ctx, info, port, toward);
+    } else if (index != want) {
+        Send(ctx, info, port, toward);
+    }
+    if (select) Send(ctx, info, port, kSelect);
+}
+
+// each pause studio input: whether the page is up, the keyboard's moves, OPTIONS kept painted over
+void PauseFrame(X86Context& ctx, uint32_t info, int port, const Screen& s) {
+    bool up = s.known == &kKnown[0] && s.count > kPauseAbort && Enabled(s.states[kPauseList]) &&
+              !Enabled(s.states[kPauseAbort]);
+    if (!up || !PauseFresh()) {  // a new pause starts on CONTINUE, as the game's own page does
+        g_pause_options = false;
+        g_options_text.valid = false;
+        g_continue_text.valid = false;
+    }
+    if (!up) {
+        g_pause_index = -1;
+        g_pause_request = 0;
+        std::memset(g_pause_states, 0, sizeof(g_pause_states));
+        return;
+    }
+    for (int c = 0; c <= kPauseQuit; c++) g_pause_states[c] = s.states[size_t(c)];
+    g_pause_time = Now();
+    int move = g_pause_request.exchange(0);
+    if (move == kPauseBack || move == kPauseForward) {
+        // CONTINUE, OPTIONS, QUIT, left to right
+        int at = g_pause_options ? 1 : int32_t(R32(s.states[kPauseList] + kPauseIndex)) == 1 ? 2 : 0;
+        at = std::clamp(at + (move == kPauseForward ? 1 : -1), 0, 2);
+        const int targets[3] = {kPauseContinue, kPauseOptions, kPauseQuit};
+        PauseGo(ctx, info, port, s, targets[at], false);
+    } else if (move == kPauseToContinue || move == kPauseResume) {
+        PauseGo(ctx, info, port, s, kPauseContinue, move == kPauseResume);
+    }
+    g_pause_index = int32_t(R32(s.states[kPauseList] + kPauseIndex)) == 1 ? 1 : 0;
+}
+
 }  // namespace
+
+int PauseIndex() { return PauseFresh() ? g_pause_index.load() : -1; }
+bool PauseOptions() { return PauseIndex() >= 0 && g_pause_options; }
+void PauseRequest(PauseMove move) { g_pause_request = move; }
 
 void StudioInput(X86Context& ctx, uint32_t studio) {
     if (!kernel::g_base) return;
     bool pause = studio == kPauseStudio;
     if (!pause && studio != kShellStudio) return;
     if (pause && !kernel::G<uint8_t>(kPaused)) return;
+    ForgetRegions();
     uint32_t info = R32(studio);
     if (!Readable(info, 0x60) || kernel::R32(info) != kUisMagic) return;
     int64_t now = Now();
@@ -1077,10 +1321,6 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
         g_texts.swap(g_printed);
         g_printed.clear();
         g_texts_time = now;
-    }
-    if (pcmenu::Overlay()) {  // the PC options page or the quit question has the mouse
-        g_nav.target = -1;
-        return;
     }
 
     // the current screen: the top modal's, else the studio's current one (as UISProcessEvent finds it)
@@ -1099,6 +1339,13 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
     const Screen& s = Analyse(data);
     g_text_states.clear();
     if (!s.count) return;
+    int32_t locked = int32_t(R32(kLockedPort));
+    int port = locked >= 0 && locked < 4 ? locked : 0;
+    if (pause) PauseFrame(ctx, info, port, s);
+    if (pcmenu::Overlay()) {  // the PC options page or the quit question has the mouse
+        g_nav.target = -1;
+        return;
+    }
     // the main menu (unless its own dialog is up) and the mission log have hand-made boxes
     const DirectBox* direct = nullptr;
     size_t direct_count = 0;
@@ -1113,8 +1360,6 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
     else if (!direct)
         for (int c : s.items) g_text_states.insert(s.states[size_t(c)]);
     Space space = ReadSpace();
-    int32_t locked = int32_t(R32(kLockedPort));
-    int port = locked >= 0 && locked < 4 ? locked : 0;
     uint32_t entry = screens + current * 12;
 
     if (g_nav.data != data) {
@@ -1146,6 +1391,7 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
 
     auto select = [&] {
         if (cur == kPcBox) pcmenu::OpenPage();
+        else if (cur == kPauseOptions) pcmenu::OpenPagePaused();
         else Send(ctx, info, port, kSelect);
     };
     auto go = [&](int target, bool then_select) {
@@ -1184,7 +1430,13 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
     }
     for (int notches = TakeWheel(); notches != 0; notches += notches > 0 ? -1 : 1) {
         g_nav.target = -1;
-        Send(ctx, info, port, notches > 0 ? kUp : kDown);
+        if (PauseIndex() >= 0 && list && list->control == kPauseList) {  // the pause page, through OPTIONS
+            g_pause_request = notches > 0 ? kPauseBack : kPauseForward;
+            PauseFrame(ctx, info, port, s);
+            cur = Current(s, &list);
+        } else {
+            Send(ctx, info, port, notches > 0 ? kUp : kDown);
+        }
     }
 
     // a browse event sent last frame: wait for the highlight to move, and learn where it went
@@ -1205,6 +1457,11 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
         if (cur == g_nav.target) {
             if (g_nav.select) select();
             g_nav.target = -1;
+        } else if (PauseIndex() >= 0 && list && list->control == kPauseList) {
+            // the pause page: straight to CONTINUE, OPTIONS or QUIT
+            PauseGo(ctx, info, port, s, g_nav.target, false);
+            cur = Current(s, &list);
+            if (cur != g_nav.target) g_nav.target = -1;
         } else if (g_nav.target == kPcBox && cur == kControllerItem) {
             pcmenu::SelectBox(true);  // the PC box is the Controller box's neighbour, kept by pc_menu.cpp
             cur = Current(s, &list);

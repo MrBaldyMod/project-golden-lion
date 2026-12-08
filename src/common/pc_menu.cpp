@@ -1013,6 +1013,16 @@ void OpenPage() {
     g_changed = false;
 }
 
+void OpenPagePaused() {
+    std::lock_guard guard(g_lock);
+    if (menumouse::PauseIndex() < 0) return;
+    g_open = true;
+    g_tab = 0;
+    g_row = -1;
+    g_scroll = 0;
+    g_changed = false;
+}
+
 void AskQuit() {
     std::lock_guard guard(g_lock);
     g_quit = true;
@@ -1021,7 +1031,8 @@ void AskQuit() {
 
 void Pad(int port, input::Pad& pad) {
     if (port != 0) {
-        if (g_open || g_selected || g_quit) Clear(pad);  // no other controller works the game's menu meanwhile
+        if (g_open || g_selected || g_quit || menumouse::PauseOptions())
+            Clear(pad);  // no other controller works the game's menu meanwhile
         return;
     }
     std::lock_guard guard(g_lock);
@@ -1067,6 +1078,37 @@ void Pad(int port, input::Pad& pad) {
         if (!g_open) hold = true;
         Clear(pad);
         return;
+    }
+    // the pause page: OPTIONS sits between CONTINUE and QUIT. The browse buttons go through it (menu_mouse.cpp moves
+    // the game's highlight); while it is highlighted Enter opens the page, Backspace goes back to CONTINUE and Escape
+    // resumes the game, and the game gets nothing else
+    if (menumouse::PauseIndex() >= 0 && !hold) {
+        bool options = menumouse::PauseOptions();
+        uint32_t browse = pressed & (kUp | kDown | kLeft | kRight);
+        if (browse) {
+            menumouse::PauseRequest(browse & (kUp | kLeft) ? menumouse::kPauseBack : menumouse::kPauseForward);
+            hold = true;
+            Clear(pad);
+            return;
+        }
+        if (options) {
+            if (pressed & kAccept) {
+                g_open = true;
+                g_tab = 0;
+                g_row = -1;
+                g_scroll = 0;
+                g_changed = false;
+                hold = true;
+            } else if (pressed & kBack) {
+                menumouse::PauseRequest(menumouse::kPauseToContinue);
+                hold = true;
+            } else if (pressed & kStart) {
+                menumouse::PauseRequest(menumouse::kPauseResume);
+                hold = true;
+            }
+            Clear(pad);
+            return;
+        }
     }
     // the PC box is the stop after the Controller box when browsing left and right: Right from the Controller box
     // lands on it, Right again goes on to the game's next box; Left back from that box lands on it too (the game

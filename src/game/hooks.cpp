@@ -1,7 +1,10 @@
 // Hooks for default.xbe. A strong definition replaces the recompiled function at that address; __imp__sub_XXXXXXXX is
 // the original.
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #include "common/kbm.h"
@@ -39,7 +42,8 @@ X86_FUNC(sub_00051C10) {
     __imp__sub_00051C10(ctx, base);
 }
 
-// a font prints a string (thiscall, ecx = the font; x, y, text): where menu text lands on the screen
+// a font prints a string (thiscall, ecx = the font; x, y, text): where menu text lands on the screen; after QUIT on the
+// pause page, the OPTIONS added beside it
 X86_EXTERN_FUNC(__imp__sub_00045AC0);
 X86_FUNC(sub_00045AC0) {
     float x, y;
@@ -50,6 +54,70 @@ X86_FUNC(sub_00045AC0) {
     menumouse::TextPrinted(ctx, font, x, y, text);
     ctx.ecx = font;
     __imp__sub_00045AC0(ctx, base);
+    menumouse::TextDone(ctx, font, x, y, text);
+}
+
+// Frame pacing (docs/PLAN.md, M9). Each present (0xA9690) cleared a flag and spun until the game's vertical blank
+// callback (0xA9590, from 0x9A890) set it, then swapped; the frame clock (0xA96C0) then counted the blanks since its
+// last call. The runtime raises guest blanks from its own 60 Hz thread and paces presents (app::Pace) on another 60 Hz
+// clock. Presents land just after a blank, so the pacer wakes about when the next one is raised: a light frame (the
+// pause screen) then cleared the flag just after that blank and waited for the one after, a steady 30 FPS. So the
+// present no longer waits for a blank (the runtime paces it), and the frame clock counts 60ths of a second of real
+// time between its calls, the remainder carried, so a 60 FPS frame is always exactly one tick. It never returns 0:
+// a frame shorter than half a tick waits for it, which keeps the game at 60 or less, as the blank wait did.
+namespace {
+
+constexpr uint32_t kKickOff = 0xDF8C0;      // D3D: kick the push buffer to the GPU
+constexpr uint32_t kSwap = 0x9AFC0;         // thiscall, ecx = the display object 0x2EAA00
+constexpr uint32_t kDisplay = 0x2EAA00;
+constexpr uint32_t kBlankCount = 0x2EAA84;  // blanks counted by the callback
+constexpr uint32_t kBlankSeen = 0x2EAA88;   // the count at the clock's last call
+constexpr uint32_t kTicksTotal = 0x2FC2E0;  // every tick so far
+constexpr uint32_t kTicksTo = 0x458C0;      // (float ticks), cdecl: hands the frame's ticks on
+
+uint32_t FrameTicks() {
+    using clock = std::chrono::steady_clock;
+    static clock::time_point last = clock::now();
+    static double carry = 0;
+    auto now = clock::now();
+    double ticks = carry + std::chrono::duration<double>(now - last).count() * 60.0;
+    if (ticks < 0.5) {  // under half a tick: wait for it
+        auto until = now + std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>((0.5 - ticks) / 60.0));
+        while (clock::now() + std::chrono::milliseconds(2) < until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        while (clock::now() < until) std::this_thread::yield();
+        now = clock::now();
+        ticks = carry + std::chrono::duration<double>(now - last).count() * 60.0;
+    }
+    last = now;
+    uint32_t n = uint32_t(std::max(1.0, std::floor(ticks + 0.5)));
+    carry = std::clamp(ticks - n, -0.5, 0.5);
+    return n;
+}
+
+}  // namespace
+
+// present: kick, swap, kick (as 0xA9690 does, without its wait for a blank)
+X86_FUNC(sub_000A9690) {
+    ::kernel::CallGuest(ctx, kKickOff, {});
+    uint32_t ecx = ctx.ecx;
+    ctx.ecx = kDisplay;
+    ::kernel::CallGuest(ctx, kSwap, {});
+    ctx.ecx = ecx;
+    ::kernel::CallGuest(ctx, kKickOff, {});
+    ::kernel::Return(ctx, 0, 0);
+}
+
+// the frame clock: ticks (60ths of a second) since its last call, as 0xA96C0 returns them
+X86_FUNC(sub_000A96C0) {
+    uint32_t n = FrameTicks();
+    ::kernel::W32(kBlankSeen, ::kernel::R32(kBlankCount));
+    ::kernel::W32(kTicksTotal, ::kernel::R32(kTicksTotal) + n);
+    float f = float(n);
+    uint32_t bits;
+    std::memcpy(&bits, &f, 4);
+    ::kernel::CallGuest(ctx, kTicksTo, {bits});
+    ::kernel::Return(ctx, n, 0);
 }
 
 // Automatic weapons fire again at once on a new pull of the trigger (docs/input.md, "Firing"). The player's script

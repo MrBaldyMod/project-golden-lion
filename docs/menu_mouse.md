@@ -64,6 +64,8 @@ Items are found from the data, once per screen (the screen's signature is contro
 - The pause screen (`pausescr.scr` in each level's archive) highlights by colour, so its two lists are in a table:
   the page's index at C1 `+0x74` (0 → C2 CONTINUE, 1 → C3 QUIT) and the abort question's at C5 `+0x70`
   (0 → C7, 1 → C6). A list counts while its control is enabled.
+- The pause page's OPTIONS (between CONTINUE and QUIT) is an extra item, placed where it was printed. Moves on that
+  page go straight to the item (`PauseGo`); the wheel steps along CONTINUE, OPTIONS, QUIT. See docs/pc_menu.md.
 - The PC box on the Options screen is an extra item (`pcmenu::BoxRect`). It is entered as Right from the Controller
   box is.
 
