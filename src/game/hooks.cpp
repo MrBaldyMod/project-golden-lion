@@ -445,6 +445,7 @@ X86_FUNC(sub_00065E70) {
 // drew each decal with its own DrawVerticesUP; it now draws the whole bin as one quad list
 X86_EXTERN_FUNC(__imp__sub_00045260);
 X86_FUNC(sub_00045260) {
+    if (blood::Hidden(ctx.ecx)) return ::kernel::Return(ctx, 0, 2);  // a blood bin while blood is off
     if (!decals::DrawBin(ctx, ctx.ecx, Read<uint32_t>(base, ctx.esp + 8))) return __imp__sub_00045260(ctx, base);
     ::kernel::Return(ctx, 0, 2);
 }

@@ -15,6 +15,9 @@ fov = 70                       # field of view in play, horizontal degrees, 60 t
 widescreen = true              # 16:9 in play on a wide monitor (wider view, same height); false: 4:3 with side bars
 hud_edges = true               # widescreen: the compass and ammo at the screen's sides; false: in the middle 4:3
 max_decals = 512               # bullet holes kept before the oldest goes, 128 to 16384; 512 is the game's own
+blood = true                   # blood splats on walls and the ground near soldiers hit by bullets
+blood_splats = 128             # blood splats kept before the oldest goes, 16 to 512
+blood_brightness = 100         # percent, 10 to 100: blood splats are drawn unlit, lower darkens them
 # renderer = "d3d12"           # "d3d11", "d3d12" or "vulkan"; left out, the best one for this PC is picked
 async_shaders = true           # Direct3D 12: shaders new in play are made in the background, no stutter; an object
                                # may be missing for a moment the first time it appears. false waits for them

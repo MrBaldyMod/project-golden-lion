@@ -29,6 +29,7 @@
 #include "app/app.h"
 #include "audio/audio.h"
 #include "core/log.h"
+#include "blood.h"
 #include "fov.h"
 #include "widescreen.h"
 #include "kbm.h"
@@ -299,6 +300,7 @@ void SaveAll() {
         {"", "fov", std::to_string(fov::Degrees())},
         {"", "widescreen", widescreen::g_enabled ? "true" : "false"},
         {"", "hud_edges", widescreen::g_hud_edges ? "true" : "false"},
+        {"", "blood", blood::g_enabled ? "true" : "false"},
         {"", "audio_output", std::to_string(s.audio_output)},
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
@@ -448,6 +450,15 @@ std::vector<Row> Rows(int tab) {
                             [] { return std::string(widescreen::g_hud_edges ? "Edges" : "Centre"); }, nullptr,
                             [](int) {
                                 std::atomic_ref<bool>(widescreen::g_hud_edges).store(!widescreen::g_hud_edges);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Blood",
+                            "Blood splats on walls and the ground near soldiers hit by bullets. Off, none are made "
+                            "and those already there go.",
+                            [] { return std::string(blood::g_enabled ? "On" : "Off"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(blood::g_enabled).store(!blood::g_enabled);
                                 g_changed = true;
                             },
                             nullptr});
