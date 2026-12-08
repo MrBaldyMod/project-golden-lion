@@ -1,0 +1,23 @@
+#pragma once
+#include <cstdint>
+
+struct X86Context;
+
+// Bullet decals (docs/blood.md, M11). The game draws each decal with its own DrawVerticesUP every frame; the bin's draw
+// (0x45260) is replaced by one draw per bin.
+namespace decals {
+
+// a bin's draw (thiscall, ecx = the bin; two arguments, the second handed to its texture set): the original's states,
+// then all its decals in one quad list. False when MOHF_DECALS_UNBATCHED=1 asks for the game's own loop.
+bool DrawBin(X86Context& ctx, uint32_t bin, uint32_t arg);
+
+constexpr uint32_t kDefaultMax = 512, kMinMax = 128, kMaxMax = 16384;  // the game's own limit is 512
+extern uint32_t g_max;  // max_decals in settings.toml, taken at the first level start
+
+// the decal array's setup (0x45340, from the manager's Init): a max_decals array of the system region, set up as the
+// game sets up its own 512
+void InitArray();
+// the next decal slot (0x44DF0, thiscall on the manager): past max_decals the oldest is taken back from its bin
+uint32_t NextSlot(X86Context& ctx, uint32_t manager);
+
+}  // namespace decals
