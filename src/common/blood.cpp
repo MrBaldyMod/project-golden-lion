@@ -89,7 +89,14 @@ constexpr uint32_t kMaxTextures = 8;
 constexpr float kReach = 2.0f;        // metres along the bullet's path past the body
 constexpr float kConeDeg = 4.0f;      // jitter of that path
 constexpr float kSize = 0.6f;         // splat width in metres, before the random scale
-constexpr float kRaise = 0.01f;       // off the wall
+constexpr float kRaise = 0.01f;       // off the surface
+constexpr float kGroundRadius = 0.5f;  // ground splat: a random point within this of the hit (horizontally)
+constexpr float kGroundAhead = 0.3f;   // the circle's centre that far on along the bullet's path
+constexpr float kGroundDrop = 3.0f;    // how far down to look for the ground
+constexpr float kGroundSize = 0.7f;    // ground splat width before the random scale
+
+enum Kind { kWall, kGround, kKinds };
+const char* const kKindDir[kKinds] = {"wall", "ground"};
 
 struct Hit {
     bool active = false;
@@ -109,6 +116,7 @@ struct Splat {
     bool used = false;
 };
 std::vector<uint32_t> g_textures;  // texture headers (contiguous memory)
+std::vector<int> g_kinds;          // each texture's kind
 std::vector<uint32_t> g_bins;      // our bins (system region), one per texture
 Splat g_splats[kMaxSplats];
 uint32_t g_next = 0;
@@ -281,21 +289,30 @@ void LoadTextures() {
     g_loaded = true;
     fs::path dir = ResourceDir();
     if (dir.empty()) {
-        LOGR("blood: no resources folder beside the exe or above it; no wall splats");
+        LOGR("blood: no resources folder beside the exe or above it; no blood splats");
         return;
     }
-    std::vector<fs::path> files;
-    std::error_code ec;
-    for (auto& e : fs::directory_iterator(dir / "blood" / "wall", ec)) {
-        std::wstring ext = e.path().extension().wstring();
-        std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
-        if (e.is_regular_file() && ext == L".png") files.push_back(e.path());
+    for (int kind = 0; kind < kKinds; kind++) {
+        fs::path sub = dir / "blood" / kKindDir[kind];
+        std::vector<fs::path> files;
+        std::error_code ec;
+        for (auto& e : fs::directory_iterator(sub, ec)) {
+            std::wstring ext = e.path().extension().wstring();
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
+            if (e.is_regular_file() && ext == L".png") files.push_back(e.path());
+        }
+        std::sort(files.begin(), files.end());
+        if (files.size() > kMaxTextures) files.resize(kMaxTextures);
+        size_t n = 0;
+        for (auto& f : files)
+            if (uint32_t t = MakeTexture(f)) {
+                g_textures.push_back(t);
+                g_kinds.push_back(kind);
+                n++;
+            }
+        LOGR("blood: %zu %s textures from %s%s", n, kKindDir[kind], sub.string().c_str(),
+             !n && kind == kGround ? " (ground splats use the wall textures)" : "");
     }
-    std::sort(files.begin(), files.end());
-    if (files.size() > kMaxTextures) files.resize(kMaxTextures);
-    for (auto& f : files)
-        if (uint32_t t = MakeTexture(f)) g_textures.push_back(t);
-    LOGR("blood: %zu wall textures from %s", g_textures.size(), (dir / "blood" / "wall").string().c_str());
 }
 
 // ---- our bins ----
@@ -434,12 +451,24 @@ bool LineTest(X86Context& ctx, V3 a, V3 b, Contact& out) {
 
 // ---- placing ----
 
-void Place(V3 p, V3 n, float size) {
-    if (g_bins.empty()) return;
+// a bin of that kind at random, or of any kind if there is none of it
+int PickBin(int kind) {
+    std::vector<uint32_t> of;
+    for (uint32_t i = 0; i < g_bins.size(); i++)
+        if (g_kinds[i] == kind) of.push_back(i);
+    if (of.empty())
+        for (uint32_t i = 0; i < g_bins.size(); i++) of.push_back(i);
+    if (of.empty()) return -1;
+    return int(of[std::uniform_int_distribution<size_t>(0, of.size() - 1)(g_rng)]);
+}
+
+void Place(V3 p, V3 n, float size, int kind) {
+    int bin = PickBin(kind);
+    if (bin < 0) return;
     Splat& s = g_splats[g_next];
     g_next = (g_next + 1) % kMaxSplats;
     s.used = true;
-    s.bin = uint32_t(std::uniform_int_distribution<size_t>(0, g_bins.size() - 1)(g_rng));
+    s.bin = uint32_t(bin);
     V3 t = Norm(Cross(std::fabs(n.z) < 0.9f ? V3{0, 0, 1} : V3{1, 0, 0}, n));
     V3 u = Cross(n, t);
     float a = Rand(0.0f, 6.2831853f), c = std::cos(a), sn = std::sin(a);
@@ -483,9 +512,37 @@ void WallSplat(X86Context& ctx, const Hit& h) {
              c.normal.y, c.normal.z, c.decal);
         return;
     }
-    Place(c.point, c.normal, kSize * Rand(0.8f, 1.25f));
+    Place(c.point, c.normal, kSize * Rand(0.8f, 1.25f), kWall);
     HIT_LOG("blood:   wall splat %.2f m behind at %.2f %.2f %.2f, normal %.2f %.2f %.2f, decal type %d", dist, c.point.x,
          c.point.y, c.point.z, c.normal.x, c.normal.y, c.normal.z, c.decal);
+}
+
+// a splat on the ground near the hit: a random point within kGroundRadius of a centre a little on along the bullet's
+// path, at the hit's height, then down to the ground
+void GroundSplat(X86Context& ctx, const Hit& h) {
+    V3 hit{h.point[0], h.point[1], h.point[2]};
+    V3 flat = Norm(V3{h.dir[0], h.dir[1], 0});
+    float a = Rand(0.0f, 6.2831853f), r = kGroundRadius * std::sqrt(Rand(0, 1));
+    V3 from = hit + flat * kGroundAhead + V3{std::cos(a) * r, std::sin(a) * r, 0};
+    // not through a wall: stop short of one between the hit and that point
+    V3 wall;
+    if (Bisect(ctx, hit, from, wall)) {
+        V3 back = Norm(hit - from);
+        from = wall + back * 0.05f;
+    }
+    Contact c;
+    if (!LineTest(ctx, from, from + V3{0, 0, -kGroundDrop}, c)) {
+        HIT_LOG("blood:   no ground within %.1f m", kGroundDrop);
+        return;
+    }
+    if (c.normal.z < 0.7f) {
+        HIT_LOG("blood:   ground %.2f m down skipped: normal %.2f %.2f %.2f", from.z - c.point.z, c.normal.x,
+                c.normal.y, c.normal.z);
+        return;
+    }
+    Place(c.point, c.normal, kGroundSize * Rand(0.8f, 1.3f), kGround);
+    HIT_LOG("blood:   ground splat %.2f m down at %.2f %.2f %.2f, normal %.2f %.2f %.2f", from.z - c.point.z, c.point.x,
+            c.point.y, c.point.z, c.normal.x, c.normal.y, c.normal.z);
 }
 
 }  // namespace
@@ -566,6 +623,7 @@ void HitEnd(X86Context& ctx) {
     HIT_LOG("blood: hit soldier %08X part %u (%s) at %.2f %.2f %.2f, bullet %.2f %.2f %.2f; damage %d", h.soldier, h.part,
          PartName(h.part), h.point[0], h.point[1], h.point[2], h.dir[0], h.dir[1], h.dir[2], h.damage);
     WallSplat(ctx, h);
+    GroundSplat(ctx, h);
 }
 
 }  // namespace blood
