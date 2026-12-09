@@ -34,8 +34,7 @@ The code is in `src/common/decals.cpp` (the game's decals), `src/common/blood.cp
 uncapped with 512+ decals a frame took 1.68 ms against 2.17 ms for the original loop. `MOHF_DECALS_UNBATCHED=1` runs
 the game's loop. The `0x45340` and `0x44DF0` overrides make the limit the `max_decals` setting (128-16384, default
 512; PC Options > Display offers 512-4096), in the system region. The manager's Reset (`0x44DB0`, each level start)
-empties every bin and zeroes the count, so a changed limit takes effect there: the array is made anew (unconfirmed in
-play).
+empties every bin and zeroes the count, so a changed limit takes effect there: the array is made anew (confirmed).
 
 ## Render order
 
@@ -181,7 +180,7 @@ bin and drawn by the same `0x45260` override. The splats are a ring of decal pie
 one or more pieces in a row (at most 32). Exactly `blood_splats` splats are kept (16-512, default 128; PC Options >
 Display offers 128, 256 and 512), the oldest going whole; the ring has room for that many of the largest (32
 pieces of 0x68 bytes each: 416 KB for 128, 1.7 MB for 512). It is sized when blood is first on and again at a level
-start if the setting changed (unconfirmed in play).
+start if the setting changed (confirmed).
 
 **Wall splats (confirmed).** A line from the body contact along the bullet's path (jittered within a 4° cone) for
 4 m. The splat goes on the first surface the bullet would stop at: shoot-through surfaces are passed (the line goes
