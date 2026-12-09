@@ -21,7 +21,7 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 
 - **FOV options** - Set the field of view in play from 60 to 120 degrees (70 is the default). Aiming and scopes zoom in from it.
 - **High frame rates** - Play at 30, 60, 90, 120, 144, 165 or 240 FPS, or unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Menus stay at 60.
-- **FPS counter** - Shows frames a second and frame time in the top left or top right corner. Turn it on in PC Options > Display.
+- **FPS counter** - Shows frame rate and frame time in the top left or top right corner. Turn it on in PC Options > Display.
 
 ### Graphics
 - **More bullet holes** - Keep up to 4096 bullet holes (up to 16384 if input in `settings.toml`) before the oldest disappear (512 is the game's default), with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.
@@ -40,15 +40,15 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 
 - **Weapons** - 1, 2, 3 and 4 (or G) go straight to the rifle or submachine gun, the pistol, the bazooka and grenades. Automatic weapons fire as soon as you pull the trigger again.
 
-- **Scopes** - The mouse wheel zooms a sniper scope in and out, and doesn't change weapons while you're looking through it. Mouse speed matches the zoom.
+- **Scopes** - The mouse wheel zooms a sniper scope in and out. Mouse speed matches the zoom.
 
-- **Mouse in the menus** - A pointer in most menus and on the pause screen. Hover to select, click to enter, right-click to go back, and use the wheel to scroll. The pointer hides in play, during movies and while you use the keyboard. The PC Options page works with the mouse too.
+- **Mouse in the menus** - A pointer in most menus and on the pause screen. Hover to select, click to enter, right-click to go back, and use the wheel to scroll. The pointer hides in play, during movies and while you use the keyboard.
 
 ### General
 - **PC Options menu** - A PC Options box on the in-game Options screen opens a page of display, sound, mouse and keybind settings. Changes apply at once, without a restart, and are saved to `settings.toml`.
 - **Esc goes back in menus** - Esc acts as Back in the menus and pauses in play. On the main menu, Esc or Backspace asks to quit the game.
-- **Quick save and load** - In a mission, F5 saves and F9 loads (rebindable in PC Options > Keybinds). Everything comes back as it was: your position, health and ammo, the enemies, doors, broken glass and pickups. One slot, kept in `quicksave\MOHF.qsv` beside the exe, so it still loads after a restart: start any mission and press F9. A new version of the exe can't load an older one's quick save.
-- **Load your last game at launch** - The game you last saved or loaded is loaded when the game starts, so your progress is in the Mission Log right away; no need to load it by hand each time. With no saved games, the game starts fresh. Set `auto_load = false` in `settings.toml` to start fresh every time, as on the console.
+- **Quick save and load** - In a mission, F5 saves and F9 loads (rebindable in PC Options > Keybinds). One slot, kept in `quicksave\MOHF.qsv` beside the exe, so it still loads after a restart: start any mission and press F9. A new version of the exe can't load an older one's quick save.
+- **Load your last game at launch** - The game you last saved or loaded is loaded when the game starts, so your progress is in the Mission Log right away; no need to load it by hand each time. With no saved games, the game starts fresh. Set `auto_load = false` in `settings.toml` to start fresh every time, as on console.
 - **Skip intro movies** - Set `skip_intros = true` in `settings.toml` to go straight to the main menu at launch, without the EA logo, title and intro movies.
 
 ## Coming Soon
