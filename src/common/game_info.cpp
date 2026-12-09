@@ -53,7 +53,9 @@ const app::GameInfo app::kGame = {
                 {"max_decals", nullptr, &decals::g_max},
                 {"blood", &blood::g_enabled, nullptr},
                 {"blood_splats", nullptr, &blood::g_splats_kept},
-                {"blood_brightness", nullptr, &blood::g_brightness}},
+                {"blood_brightness", nullptr, &blood::g_brightness},
+                {"blood_size_min", nullptr, &blood::g_size_min},
+                {"blood_size_max", nullptr, &blood::g_size_max}},
     .load = kbm::Load,                    // [controls] and [mouse] from the settings file's toml::table
     .save = kbm::Save,                    // writes them back into it
     .init = [] {                          // after the settings load: writes the default settings file if missing

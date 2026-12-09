@@ -33,7 +33,9 @@ The code is in `src/common/decals.cpp` (the game's decals), `src/common/blood.cp
 **Port changes (confirmed).** The `0x45260` override draws each bin as one quad list (at most 13 draws a frame);
 uncapped with 512+ decals a frame took 1.68 ms against 2.17 ms for the original loop. `MOHF_DECALS_UNBATCHED=1` runs
 the game's loop. The `0x45340` and `0x44DF0` overrides make the limit the `max_decals` setting (128-16384, default
-512), allocated once in the system region and kept across levels.
+512; PC Options > Display offers 512-4096), in the system region. The manager's Reset (`0x44DB0`, each level start)
+empties every bin and zeroes the count, so a changed limit takes effect there: the array is made anew (unconfirmed in
+play).
 
 ## Render order
 
@@ -175,18 +177,21 @@ edges), swizzled and placed after a texture header in the game's shape format in
 **Bins (confirmed).** One bin per texture, each a copy of the game's last bin with its material (`+0x28`) rebuilt by
 `0x4AD10` (thiscall on the material, the texture header). The copy's material must not own the original's texture
 (its `+0x28` bit 0 is cleared first), or rebuilding frees it. The bins are linked as children of the decal manager's
-bin and drawn by the same `0x45260` override. The splats are a ring of decal pieces in the system region, room for
-`blood_splats` (16-512, default 128) times 4, relinked into their bins newest first. A splat is one or more pieces in
-a row; when the ring wraps, a splat whose piece is taken goes whole.
+bin and drawn by the same `0x45260` override. The splats are a ring of decal pieces in the system region. A splat is
+one or more pieces in a row (at most 32). Exactly `blood_splats` splats are kept (16-512, default 128; PC Options >
+Display offers 128, 256 and 512), the oldest going whole; the ring has room for that many of the largest (32
+pieces of 0x68 bytes each: 416 KB for 128, 1.7 MB for 512). It is sized when blood is first on and again at a level
+start if the setting changed (unconfirmed in play).
 
 **Wall splats (confirmed).** A line from the body contact along the bullet's path (jittered within a 4° cone) for
 4 m. The splat goes on the first surface the bullet would stop at: shoot-through surfaces are passed (the line goes
 on 2 cm past each, up to 8). Water stops the line with no splat. The surface must be wall-like (normal |z| < 0.7)
-and face the shot. Size 0.6 m x 0.8-1.25, random turn, 0.01 m off the wall.
+and face the shot. Size 0.6 m x `blood_size_min`-`blood_size_max` (default 50-175%, picked evenly), random turn,
+0.01 m off the wall.
 
 **Ground splats (confirmed).** A random point within 0.5 m of a centre 0.3 m on along the bullet's horizontal path,
 at the hit's height (pulled back short of any wall between), then a line 3 m down. Up-facing surfaces only (normal
-z ≥ 0.7). Water gets none. Size 0.7 m x 0.8-1.3.
+z ≥ 0.7). Water gets none. Size 0.7 m x the same range.
 
 **Cut to the surface (confirmed).** A splat is placed at full size and cut to the collision triangles of
 the surface it hits, so it ends at the surface's edges. The contact's `+0x24` is the triangle (`CDBTri`) and `+0x28`

@@ -494,6 +494,7 @@ X86_FUNC(sub_000453D0) {
 X86_EXTERN_FUNC(__imp__sub_00044DB0);
 X86_FUNC(sub_00044DB0) {
     __imp__sub_00044DB0(ctx, base);
+    decals::Resize();  // a changed max_decals (PC Options) from this level on
     decals::DrawEarly();
     blood::DecalsReset();
 }

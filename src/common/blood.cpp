@@ -39,6 +39,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <random>
 #include <string>
@@ -96,14 +97,15 @@ constexpr uint32_t kChildren = 0x30;              // manager: first bin (its sce
 constexpr uint32_t kPrev = 4, kNext = 8, kCount = 0x1C, kHead = 0x20, kMaterial = 0x28;
 constexpr uint32_t kBuildMaterial = 0x4AD10;      // thiscall on the material, the texture header
 constexpr uint32_t kDecal = 0x68, kDecalNext = 0x60;
-constexpr uint32_t kPiecesPer = 4;  // ring room per splat kept: a splat cut to the surface is one or more pieces
-constexpr uint32_t kMaxPieces = kSplatsMax * kPiecesPer;  // the ring's room; blood_splats * kPiecesPer of it is used
+constexpr uint32_t kPiecesPer = 32;  // the most pieces a splat cut to the surface takes: the ring has room for
+                                     // blood_splats splats that large, so exactly blood_splats are kept
+constexpr uint32_t kMaxPieces = kSplatsMax * kPiecesPer;
 constexpr uint32_t kMaxTextures = 8;
 
 // how the splats are made
 constexpr float kReach = 4.0f;        // metres along the bullet's path past the body
 constexpr float kConeDeg = 4.0f;      // jitter of that path
-constexpr float kSize = 0.6f;         // splat width in metres, before the random scale
+constexpr float kSize = 0.6f;         // wall splat width in metres, before the random scale (SplatSize)
 constexpr float kRaise = 0.01f;       // off the surface
 constexpr float kGroundRadius = 0.5f;  // ground splat: a random point within this of the hit (horizontally)
 constexpr float kGroundAhead = 0.3f;   // the circle's centre that far on along the bullet's path
@@ -148,8 +150,15 @@ std::vector<uint32_t> g_textures;  // texture headers (contiguous memory)
 std::vector<int> g_kinds;          // each texture's kind
 std::vector<uint32_t> g_bins;      // our bins (system region), one per texture
 Piece g_splats[kMaxPieces];
-uint32_t g_ring = 0;     // pieces kept: blood_splats * kPiecesPer, taken when the splats are first made
+uint32_t g_ring = 0;     // the ring's pieces: g_kept * kPiecesPer
+uint32_t g_kept = 0;     // splats kept: blood_splats, taken when blood is first on and at each level start
+uint32_t g_pool = 0;     // the ring's decals in guest memory
 uint32_t g_splat_id = 0;
+// the splats placed, oldest first: each a run of pieces in the ring
+struct Live {
+    uint32_t id, start, count;
+};
+std::deque<Live> g_live;
 bool g_manager = false;  // the decal manager's Init has run
 uint32_t g_next = 0;
 bool g_loaded = false;
@@ -372,20 +381,60 @@ void Link(uint32_t bin) {
     ::kernel::W32(head + kNext, bin);
 }
 
-// each bin's list from the splats in use, newest first
+// each bin's list from the splats kept
 void Relink() {
     for (uint32_t b : g_bins) {
         ::kernel::W32(b + kHead, 0);
         ::kernel::W32(b + kCount, 0);
     }
-    for (uint32_t k = 0; k < g_ring; k++) {
-        const Piece& s = g_splats[(g_next + g_ring - 1 - k) % g_ring];
-        if (!s.used || s.bin >= g_bins.size()) continue;
-        uint32_t b = g_bins[s.bin];
-        ::kernel::W32(s.decal + kDecalNext, ::kernel::R32(b + kHead));
-        ::kernel::W32(b + kHead, s.decal);
-        ::kernel::W32(b + kCount, ::kernel::R32(b + kCount) + 1);
+    if (!g_ring) return;
+    for (const Live& l : g_live)
+        for (uint32_t k = 0; k < l.count; k++) {
+            const Piece& s = g_splats[(l.start + k) % g_ring];
+            if (!s.used || s.splat != l.id || s.bin >= g_bins.size()) continue;
+            uint32_t b = g_bins[s.bin];
+            ::kernel::W32(s.decal + kDecalNext, ::kernel::R32(b + kHead));
+            ::kernel::W32(b + kHead, s.decal);
+            ::kernel::W32(b + kCount, ::kernel::R32(b + kCount) + 1);
+        }
+}
+
+void Drop(const Live& l) {
+    for (uint32_t k = 0; k < l.count; k++) {
+        Piece& s = g_splats[(l.start + k) % g_ring];
+        if (s.splat == l.id) s.used = false;
     }
+}
+
+// a splat placed as count pieces from ring slot start: kept, and the oldest go past blood_splats
+void Commit(uint32_t id, uint32_t start, int count) {
+    if (count > 0) g_live.push_back({id, start, uint32_t(count)});
+    while (g_live.size() > g_kept) {
+        Drop(g_live.front());
+        g_live.pop_front();
+    }
+    Relink();
+}
+
+// the ring sized for blood_splats (when blood is first on, and at a level start after it changes); empty after
+bool Room() {
+    uint32_t want = std::clamp(g_splats_kept, kSplatsMin, kSplatsMax);
+    for (Piece& p : g_splats) p.used = false;
+    g_live.clear();
+    g_next = 0;
+    if (want == g_kept && g_pool) return true;
+    uint32_t pool = mem::AllocSystem(want * kPiecesPer * kDecal, 16);
+    if (!pool) {
+        LOGR("blood: no memory for %u splats; keeping %u", want, g_kept);
+        return g_pool != 0;
+    }
+    if (g_pool) mem::FreeSystem(g_pool);
+    g_pool = pool;
+    g_kept = want;
+    g_ring = want * kPiecesPer;
+    for (uint32_t i = 0; i < g_ring; i++) g_splats[i].decal = pool + i * kDecal;
+    LOGR("blood: %u splats kept (room for %u pieces, %u KB)", g_kept, g_ring, g_ring * kDecal / 1024);
+    return true;
 }
 
 // ---- the world line test ----
@@ -591,7 +640,7 @@ bool Fits(X86Context& ctx, V3 p, V3 n, V3 tt, V3 uu) {
 constexpr uint32_t kCdbOfObject = 0x30;  // CCDBObject: its database
 constexpr float kPlaneDot = 0.985f;     // a group's normal within ~10 degrees of the hit triangle's
 constexpr float kPlaneDist = 0.03f;     // and its plane within this of the hit point
-constexpr int kMaxSplatPieces = 32;     // quads a splat may take
+constexpr int kMaxSplatPieces = int(kPiecesPer);  // quads a splat may take
 constexpr float kFullArea = 3.98f;      // of 4: the square is covered, drawn as one quad
 
 // guest reads checked against the memory's committed regions (the walk follows the level's pointers)
@@ -730,12 +779,11 @@ float Area(const Poly& p) {
 // the next ring slot for a piece of splat id; a splat whose piece it held goes whole
 Piece& TakePiece(uint32_t id) {
     Piece& s = g_splats[g_next];
-    if (s.used && s.splat != id) {
-        uint32_t old = s.splat;
-        for (uint32_t k = 0; k < g_ring; k++) {
-            Piece& o = g_splats[(g_next + k) % g_ring];
-            if (!o.used || o.splat != old) break;
-            o.used = false;
+    if (s.used && s.splat != id) {  // only if the ring is short (it has room for blood_splats of the largest)
+        auto it = std::find_if(g_live.begin(), g_live.end(), [&](const Live& l) { return l.id == s.splat; });
+        if (it != g_live.end()) {
+            Drop(*it);
+            g_live.erase(it);
         }
     }
     g_next = (g_next + 1) % g_ring;
@@ -811,12 +859,12 @@ float PlaceCut(V3 p, V3 n, V3 ta, V3 ua, float half, int bin, const Contact& c, 
         cuts.push_back({std::move(poly), i});
     }
     if (cuts.empty()) return 0;
-    uint32_t id = ++g_splat_id;
+    uint32_t id = ++g_splat_id, start = g_next;
     if (area >= kFullArea) {  // the surface covers the square: one quad, on the hit's plane
         static const std::array<float, 2> sq[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
         WritePiece(id, bin, p, n, ta, ua, half, sq, nullptr);
         pieces = 1;
-        Relink();
+        Commit(id, start, pieces);
         return 1.0f;
     }
     for (const Cut& cut : cuts) {
@@ -828,7 +876,7 @@ float PlaceCut(V3 p, V3 n, V3 ta, V3 ua, float half, int bin, const Contact& c, 
             pieces++;
         }
     }
-    Relink();
+    Commit(id, start, pieces);
     return std::min(area / 4.0f, 1.0f);
 }
 
@@ -859,10 +907,18 @@ float Place(X86Context& ctx, const Contact& c, float& size, int kind, int& piece
     if (!fits) return 0;
     size /= kFitShrink;
     static const std::array<float, 2> sq[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-    WritePiece(++g_splat_id, bin, p, n, ta, ua, size * 0.5f, sq, nullptr);
+    uint32_t id = ++g_splat_id, start = g_next;
+    WritePiece(id, bin, p, n, ta, ua, size * 0.5f, sq, nullptr);
     pieces = 1;
-    Relink();
+    Commit(id, start, pieces);
     return 1.0f;
+}
+
+// a splat's width: the base times blood_size_min..blood_size_max percent, evenly
+float SplatSize(float base) {
+    uint32_t lo = std::clamp(g_size_min, kSizeLowest, kSizeHighest), hi = std::clamp(g_size_max, kSizeLowest, kSizeHighest);
+    if (lo > hi) std::swap(lo, hi);
+    return base * Rand(lo / 100.0f, hi / 100.0f);
 }
 
 void WallSplat(X86Context& ctx, const Hit& h) {
@@ -885,7 +941,7 @@ void WallSplat(X86Context& ctx, const Hit& h) {
                 c.normal.z, Water(c) ? "water" : "not a wall facing the shot");
         return;
     }
-    float want = kSize * Rand(0.8f, 1.25f), size = want;
+    float want = SplatSize(kSize), size = want;
     int pieces = 0;
     [[maybe_unused]] float placed = Place(ctx, c, size, kWall, pieces);
     HIT_LOG("blood:   wall splat %.2f m behind at %.2f %.2f %.2f, normal %.2f %.2f %.2f, material %d (decal type %d, "
@@ -919,7 +975,7 @@ void GroundSplat(X86Context& ctx, const Hit& h) {
                 c.normal.y, c.normal.z, Water(c) ? "water" : "not flat");
         return;
     }
-    float want = kGroundSize * Rand(0.8f, 1.3f), size = want;
+    float want = SplatSize(kGroundSize), size = want;
     int pieces = 0;
     [[maybe_unused]] float placed = Place(ctx, c, size, kGround, pieces);
     HIT_LOG("blood:   ground splat %.2f m down at %.2f %.2f %.2f, normal %.2f %.2f %.2f, material %d (decal type %d, "
@@ -938,10 +994,7 @@ bool Ready(X86Context& ctx) {
     if (g_textures.empty() || !g_scratch) return false;
     uint32_t model = kManager + kBins + (kGameBins - 1) * kBinBytes;
     if (g_bins.empty()) {
-        g_ring = std::clamp(g_splats_kept, kSplatsMin, kSplatsMax) * kPiecesPer;
-        uint32_t decals = mem::AllocSystem(g_ring * kDecal, 16);
-        if (!decals) return false;
-        for (uint32_t i = 0; i < g_ring; i++) g_splats[i].decal = decals + i * kDecal;
+        if (!Room()) return false;
         for (uint32_t tex : g_textures) {
             uint32_t bin = mem::AllocSystem(kBinBytes, 16);
             if (!bin) break;
@@ -954,7 +1007,7 @@ bool Ready(X86Context& ctx) {
             ctx.ecx = ecx;
             g_bins.push_back(bin);
         }
-        LOGR("blood: %zu splat bins made from bin %u, room for %u splat pieces", g_bins.size(), kGameBins - 1, g_ring);
+        LOGR("blood: %zu splat bins made from bin %u", g_bins.size(), kGameBins - 1);
         // the scene node part of the model (vtable, its data before the material)
         for (uint32_t bin : g_bins) {
             std::memcpy(::kernel::HostPtr(bin), ::kernel::HostPtr(model), kMaterial);
@@ -970,6 +1023,7 @@ bool Ready(X86Context& ctx) {
 bool g_enabled = true;
 uint32_t g_splats_kept = kSplatsDefault;
 uint32_t g_brightness = 100;
+uint32_t g_size_min = kSizeMinDefault, g_size_max = kSizeMaxDefault;
 
 void DecalsInit(X86Context& ctx) {
     g_manager = true;
@@ -986,8 +1040,7 @@ bool Hidden(uint32_t bin) {
 void DecalsReset() {
     g_last.clear();
     g_unmatched = 0;
-    for (Piece& s : g_splats) s.used = false;
-    g_next = 0;
+    if (g_pool) Room();  // also a changed blood_splats (PC Options) from this level on
     Relink();
 }
 
