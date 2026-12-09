@@ -19,7 +19,7 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 - **Widescreen** - On a 16:9 monitor the game is shown 16:9 in play: a wider view at the same height, nothing stretched. The compass and ammo sit at the screen's sides (or in the middle, as you choose). Menus, loading screens and movies keep their 4:3 shape. Set it to 4:3 in PC Options or `settings.toml` for the console picture with bars at the sides.
 <img width="1920" height="1080" alt="widescreen_compare" src="https://github.com/user-attachments/assets/0a62aa4c-bc2e-40e1-aab0-a45b8e31a32c" />
 
-- **FOV options** - Set the field of view in play from 60 to 120 degrees (70 is the game's own). Aiming and scopes zoom in from it.
+- **FOV options** - Set the field of view in play from 60 to 120 degrees (70 is the default). Aiming and scopes zoom in from it.
 - **High frame rates** - Play at 30, 60, 90, 120, 144, 165 or 240 FPS, or unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Menus stay at 60.
 
 ### Graphics
