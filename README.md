@@ -23,7 +23,7 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 - **High frame rates** - Play at 30, 60, 90, 120, 144, 165 or 240 FPS, or unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Menus stay at 60.
 
 ### Graphics
-- **More bullet holes** - Keep up to 4096 bullet holes before the oldest go (512 is the game's default), in PC Options > Display, or up to 16384 with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.
+- **More bullet holes** - Keep up to 4096 bullet holes (up to 16384 if input in `settings.toml`) before the oldest disappear (512 is the game's default), with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.
 - **Blood** - Soldiers hit by bullets leave blood on the wall behind them and on the ground nearby. Splats are cut to the edges of the surface they land on. Fatal headshots give a cloud of blood. Turn it on or off in PC Options > Display; `settings.toml` contains its parameters, `blood_cloud.toml` controls the cloud's look. Splat textures are PNGs in `resources\blood\`.
 
 ### Controller
