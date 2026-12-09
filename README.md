@@ -1,7 +1,10 @@
 <h1 align="center">Project Golden Lion</h1>
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/6dbe2f5d-b23e-45ce-a885-c046448c2403" alt="The Golden Lion" width="256">
+</p>
+<p align="center">
 Unofficial native PC port of Medal of Honor: Frontline for the OG Xbox, using XBERecomp. Work in progress.
-
-This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool.
+</p>
 
 > [!NOTE]
 > This project does not include any game assets. You must provide the files from your own legally acquired copy of the game to install or build.
