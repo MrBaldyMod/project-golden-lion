@@ -21,10 +21,14 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 
 - **FOV options** - Set the field of view in play from 60 to 120 degrees (70 is the default). Aiming and scopes zoom in from it.
 - **High frame rates** - Play at 30, 60, 90, 120, 144, 165 or 240 FPS, or unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Menus stay at 60.
+- **FPS counter** - Shows frames a second and frame time in the top left or top right corner. Turn it on in PC Options > Display.
 
 ### Graphics
 - **More bullet holes** - Keep up to 4096 bullet holes (up to 16384 if input in `settings.toml`) before the oldest disappear (512 is the game's default), with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.
 - **Blood** - Soldiers hit by bullets leave blood on the wall behind them and on the ground nearby. Splats are cut to the edges of the surface they land on. Fatal headshots give a cloud of blood. Off by default, to keep the original look. Turn it on in PC Options > Display; `settings.toml` contains its parameters, `blood_cloud.toml` controls the cloud's look. Splat textures are PNGs in `resources\blood\`.
+
+### Performance
+- **No shader stutter** - Shaders are saved to a cache in `shadercache\` beside the exe, so each one is only compiled once. Shaders that first appear in play are compiled in the background instead of stopping the game (`async_shaders` in `settings.toml`).
 
 ### Controller
 Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
@@ -34,7 +38,11 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 
 - **Movement** - Diagonals move at full speed, and holding Left Shift walks at an adjustable speed (10-90%).
 
-- **Mouse in the menus** - A pointer in the main menu and pause screen. Hover to select, click to enter, right-click to go back, and use the wheel to scroll. The pointer hides in play, during movies and while you use the keyboard. The PC Options page works with the mouse too.
+- **Weapons** - 1, 2, 3 and 4 (or G) go straight to the rifle or submachine gun, the pistol, the bazooka and grenades. Automatic weapons fire as soon as you pull the trigger again.
+
+- **Scopes** - The mouse wheel zooms a sniper scope in and out, and doesn't change weapons while you're looking through it. Mouse speed matches the zoom.
+
+- **Mouse in the menus** - A pointer in most menus and on the pause screen. Hover to select, click to enter, right-click to go back, and use the wheel to scroll. The pointer hides in play, during movies and while you use the keyboard. The PC Options page works with the mouse too.
 
 ### General
 - **PC Options menu** - A PC Options box on the in-game Options screen opens a page of display, sound, mouse and keybind settings. Changes apply at once, without a restart, and are saved to `settings.toml`.
@@ -45,11 +53,11 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 
 ## Coming Soon
 
-- Shader compilation
-- Metrics display
 - Custom UI elements
 - Custom lighting
 - Main menu reworks
+- More blood splat textures
+- Smoother frame pacing
 - Possible audio sliders?
 - Direct3D 11 and Vulkan compatibility
 
