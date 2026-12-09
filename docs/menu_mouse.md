@@ -1,8 +1,7 @@
 # The mouse in the menus
 
-> **In progress.** The main menu and the mission log use boxes marked out by hand in the game (the dev build's box
-> editor) and set the game's own selection directly. The other screens still use the first pass described under
-> "A screen's items" and "Hit areas" until their boxes are made.
+Every hit area is a box marked out by hand in the game with the dev build's box editor (`kBoxes` in
+`src/common/menu_mouse.cpp`, from `menu_boxes.toml` beside the dev exe). Nothing is placed from the screens' data.
 
 ## What it does
 
@@ -10,9 +9,10 @@
   screen. It hides in play and during movies, and when a key is pressed. Moving the mouse brings it back.
   Each time it shows again (a menu opens, or the mouse moves after a key), the cursor starts at the window's centre
   (`Recentre`). That move is not taken as a hover, so the highlight stays where it was.
-- Hovering an item highlights it the way the d-pad would. A left click selects the item under the pointer. If no
-  item is highlighted yet, it first moves the highlight there and then selects. On a screen with no known items, a
-  left click is A.
+- Hovering a box highlights its option the way the d-pad would. A left click selects it (moving the highlight there
+  first if needed). A click outside the live boxes does nothing, also on screens without boxes.
+- A box is live only while its option shows and can be chosen (a question's yes/no only while the question is up,
+  the screen under it not then; see "Boxes" below). Boxes that are not live are not hit.
 - A right click goes back (B). On the main menu it asks to quit. On the pause page it moves to CONTINUE and
   selects it. On the PC box it leaves the box.
 - The wheel browses up and down.
@@ -43,53 +43,62 @@ synchronously and play doesn't run the studios, so neither shows the pointer. No
 Studio buttons (as `0x51690` maps the pad): Back 1, d-pad Up 2 / Down 3 / Left 4 / Right 5, B 6 and 9, A and
 Start 7, X 8, White/Black/LT/RT/LS/RS 10–15, stick axes 16–19.
 
-## A screen's items
+## Boxes
 
-After the studio's input step, the override reads the studio's UIS info (`+0` magic `'UIS_'`, `+0x24` current
-screen, `+0x2C` screen count, `+0x30` screens of 12 bytes: `+0` group, `+2` id, `+8` data; `+0x50` modal count,
-`+0x54` modals of 40 bytes). A screen's data has the control count at `+0`, then controls of 20 bytes each: state,
-map count, maps, event count, events. Events are 8 bytes (u16 flags, u16 id, u32 code): flag `0x8000` is an event
-and `0x4000` a hint; id `0xFFFF` is a link to a child. A map is (condition, count, actions), and an action is
-8 bytes (u16 type: `0xFFFF` child control, 0 polygon, 7 text; s16; u32 data).
+Each box (`UserBox`: name, screen signature, kind, values, shell rectangle) is tied to its option's place in the
+screen script's state. The screen signature is its control, map and object counts; the scripts are the `.SCR` files
+in `DATA\SHELL\shell.viv` (the pause screen's `PauseScr.scr` is in each level's archive). The byte code is the
+GameCube decomp's `UISStack.c` machine (little-endian on Xbox; `call` targets are offsets from the screen data, branch
+offsets are popped and taken from the next instruction).
 
-Items are found from the data, once per screen (the screen's signature is control count, screen id and group):
+| Screen (file, controls) | Kind | Where its option is |
+|---|---|---|
+| Main menu (`Master_Main`, 37) | `kMainItem` | C0 `+0x74`, Left/Right, wraps over 6: 0 Options, 1 multiplayer (no box), 2 Play, 3 the pistol (next mission; live while C13 `+0` is set), 4 records, 5 Gallery. Not live while the menu's own dialog (C29) is enabled. |
+| Mission log (`MissionLog`, 243) | `kMission`, `kLevel`, `kSave` | See the table below. Not live while the question (C222) is enabled. |
+| | `kLogAnswer` | C222 the yes/no question (new game, ...), enabled while it is up: `+0x70` 0 yes (C227), 1 no (C228), Left/Right. |
+| Options (`Options_Main`, 23) | `kItem` | Enable flags: C1 passwords, C3 bonus, C5 controller, C7 audio, C9 difficulty, C11 subtitles; the PC box (`kPcBox`). The passwords box holds the bonus box; the smaller wins. |
+| Bonus (`opt_SecretCodes`, 41) | `kBonus` | C0 `+0xD8`, Up/Down, wraps over 10 and skips the codes not unlocked. C0 `+0x7C` is an array [2][10], data from `+0x88`: `[0][code]` (`+0x88 + 8 * code`) is 1 once unlocked; a box is live only then. Code 9 has no box. |
+| Controller (`Controller_Main`, 26) | `kControllerOpt` | C0 `+0x78`, Left/Right, wraps over 5: 0 controls (C1), 1 invert (C5), 2 crosshairs (C8), 3 grenade cooking (C11), 4 vibration (C14). |
+| Audio (`opt_Audio_Main`, 19) | `kAudioOpt` | C0 `+0x78`, Left/Right, held at 0..1: 0 effects (C1), 1 music (C4). |
+| Subtitles (`Subtitle`, 4) | `kToggle` | One option: select flips C0 `+0x74` (on/off). A click on the box sends select. |
+| Difficulty (`opt_Difficulty`, 20) | `kItem` | Enable flags: C7 easy, C4 normal, C1 hard. |
+| Personal records (`PersonalRecords_Main`, 15) | `kItem` | Enable flags: C2 medals, C4 stats. |
+| Medals (`PR_Medals`, 33) | `kMedal` | C0 `+0x78`, all four buttons: 0 C1, 1 C2, 2 and 7 C9 (the middle one), 3 C3, 4 C4, 5 C5, 6 C6, 8 C7, 9 C8. The page has no select event: a click does nothing more than the hover. |
+| After a level (`SaveContinueReplay`, 36) | `kReturn` | C0 `+0x7C`, Up/Down: 0 save (C18), 1 continue (C17, skipped while C0 `+0x80` is 0; no box), 2 replay (C16), 3 return to the menu (C15). Live while C0 `+0x8C` is 0. |
+| | `kReturnAnswer` | The continue-without-saving question, up while C0 `+0x8C` is 1: `+0x94` 0 yes (C2), 1 no (C1), Up/Down. |
+| Pause (`PauseScr`, 16) | `kItem` | The two lists below ("The pause screen"): the page's CONTINUE (C2), OPTIONS, QUIT (C3) while the page is up, the abort question's yes (C7) and no (C6) while it is. |
 
-- Controls with a select event (id 7 or 0) are items.
-- So are the controls the screen's scripts highlight. Every event handler's byte code is followed through its calls.
-  A call whose function sets the enable flag of the control it is passed (`push 1; stind 4 -3`) marks the passed
-  control (`lea OFF slot`, OFF relative to the handler control's state) as an item. Only the innermost of nested
-  items is kept.
-- The highlighted item is the one whose enable flag (state `+4`) is set. If none or more than one is set, there is
-  no highlighted item.
-- The pause screen (`pausescr.scr` in each level's archive) highlights by colour, so its two lists are in a table:
-  the page's index at C1 `+0x74` (0 → C2 CONTINUE, 1 → C3 QUIT) and the abort question's at C5 `+0x70`
-  (0 → C7, 1 → C6). A list counts while its control is enabled.
-- The pause page's OPTIONS (between CONTINUE and QUIT) is an extra item, placed where it was printed. Moves on that
-  page go straight to the item (`PauseGo`); the wheel steps along CONTINUE, OPTIONS, QUIT. See docs/pc_menu.md.
-- The PC box on the Options screen is an extra item (`pcmenu::BoxRect`). It is entered as Right from the Controller
-  box is.
+The `kItem` screens are browsed with the learned moves ("Moving the highlight"); their highlighted item is the
+control whose enable flag (state `+4`) is set, found among the controls the screen's handlers highlight (`Analyse`:
+controls with a select event, and the controls a handler's call sets the enable flag of).
 
-## Hit areas
+The index kinds move the index straight to the box: browse events are sent one after another within one frame,
+reading the index after each, until it is the box's (`StepTo` for the main menu and the mission log, `IndexGo` for
+the others). In a list (one pair of buttons) `IndexGo` steps towards the target's index. The boxes' places are no
+guide there: from Controller's crosshairs to grenade cooking, down and left on screen, Left led away and the steps
+swung between two options. On the medals grid it tries first the buttons that point from the highlighted option's
+box towards the target (or the last button that moved it, where the highlighted option has no box). A button that
+leaves the index where it was is not tried from there again. The scripts' handlers run at once, so the steps between never show.
 
-An item's area is the bounding rectangle of what it draws, worked out each frame from the live data. Nothing is
-fixed per resolution:
+## The pause screen
 
-- Polygons: each polygon record has 4 vertices of (u, v, x, y, z, colour) from `+8`. These are placed through
-  each control's position (`+8`, `+0xC`), pivot (`+0x14`, `+0x18`) and scale (`+0x2C`, `+0x30`), up the parent
-  chain. Hidden ones count too, because a highlight is often hidden until its item is highlighted. Rectangles that
-  every item shares (a common frame) and backdrops over 60% of the screen are dropped.
-- Text: the font print override records each string with the control being drawn (from the transform callback)
-  and measures it with the game's own measure function. This covers items that are only text.
-- Shell space (640 × 448) goes to the picture through the screen object's title-safe rectangle (`0x9AA50`: `+0x58`
-  width, `+0x5C` height, `+0x8C..+0x98` the rectangle), so the TV safe area setting is followed. Text is in the
-  guest's screen pixels. The picture is fitted in the window as the renderers' `BlitFrame` fits it (16:9 or 4:3,
-  centred).
-- Where areas overlap, the smallest one holding the pointer wins.
+The pause screen highlights by colour, so its two lists are in a table (`kKnown`): the page's index at C1 `+0x74`
+(0 CONTINUE C2, 1 QUIT C3) and the abort question's at C5 `+0x70` (0 C7, 1 C6). A list counts while its control is
+enabled. The page's OPTIONS (between CONTINUE and QUIT) is an extra item: moves on that page go straight to the item
+(`PauseGo`); the wheel steps along CONTINUE, OPTIONS, QUIT. See docs/pc_menu.md. The PC box on the Options screen is
+an extra item too, entered as Right from the Controller box is.
 
-## Screens with hand-made boxes
+## Reading a screen
 
-The main menu and the mission log have box tables (`kMainBoxes`, `kLogBoxes`) in shell space, made with the dev
-build's box editor. Each box is tied to the screen script's own selection index, read from the controls' state:
+The pointer reads the screen's data from the studio's UIS info (`+0` magic `'UIS_'`, `+0x24` current screen, `+0x2C`
+screen count, `+0x30` screens of 12 bytes: `+0` group, `+2` id, `+8` data; `+0x50` modal count, `+0x54` modals of
+40 bytes). A screen's data has the control count at `+0`, then controls of 20 bytes each: state, map count, maps,
+event count, events. Shell space (640 × 448) goes to the picture through the screen object's title-safe rectangle
+(`0x9AA50`: `+0x58` width, `+0x5C` height, `+0x8C..+0x98` the rectangle), so the TV safe area setting is followed.
+The picture is fitted in the window as the renderers' `BlitFrame` fits it. Where boxes overlap, the smallest one
+holding the pointer wins.
+
+The mission log's state:
 
 | Screen | State |
 |---|---|
@@ -103,8 +112,8 @@ Only the boxes that apply now are live:
 - The missions show while the mission list does, and only missions that can be chosen.
 - A mission's level rows show while it is open. Box row n is the n-th entry that can be chosen, because the list
   shows only those. D-Day's flags are `0 1 1 0 0`: its briefing slot is empty.
-- The four game boxes are always live.
-- The multiplayer figurines are left out (keyboard and controller still reach them).
+- The four game boxes are live while the question is not up; the yes/no boxes only while it is.
+- The multiplayer figurines have no box (keyboard and controller still reach them).
 - A move on the main menu goes the way round whose items in between cost least: the pistol (while live) 10, the
   figurines 1, the rest 0; the shorter way on a tie. Highlighting the pistol even for one step starts its animation.
 - Only the box it lands on sounds. Menu sounds start through `0x7F780` (cdecl, one argument: a request record,
@@ -112,15 +121,7 @@ Only the boxes that apply now are live:
   (the call returns -1, as a failed start does); when the index reaches the box, the requests held during the last
   step are started again from copies (`0x40` bytes each). Steps in between make no sound.
 
-Hovering a box moves the selection straight to it. The browse events are sent one after another within one frame,
-reading the index after each, until it is the box's. The script's handlers run at once, so the steps in between
-never show, and each list's own skipping rules still apply. The page is switched first when needed. A click on the
-selected box sends select.
-
 `logs\mohf.log` gets a `menu mouse: mission log ...` line whenever its page, mission, flags or rows change.
-
-On the other screens, a browse step that moves the highlight as its handler runs is followed by the next step in the
-same frame. A step that doesn't show at once is waited for frame by frame, as before.
 
 ## Moving the highlight
 
@@ -136,19 +137,19 @@ charge.
 
 ## Debugging
 
-- `logs\mohf.log`: a `menu mouse: screen ...` line the first time each screen is analysed, with its items, and
-  `menu mouse: text ...` for the first few strings measured.
+- `logs\mohf.log`: a `menu mouse: screen ...` line the first time each screen is analysed.
 - `menu mouse: pointer shown` / `hidden: ...` each time the pointer shows or hides, with the reason (no menu, a key
   was pressed, the window is not in front, the cursor is outside the window).
 - The pointer follows the Windows cursor, which `kbm` clips to the window while it has the mouse. At launch the
   window can take the mouse before it has a size. A clip to that empty rectangle pinned the cursor, and the
   pointer, to the top left corner, so an empty clip is skipped and tried again with the next mouse input.
-- Dev build: F10 draws the current screen's hit boxes. Items are light blue, the highlighted one green, the one under
+- Dev build: F10 draws the current screen's live boxes, and the box editor's saved boxes (green, named) for the
+  menu showing now; none in play. Live boxes are light blue, the highlighted one green, the one under
   the pointer yellow, and the target red.
 
 ## Limits
 
-- Screens with no detected items get only click = A, right click = back and wheel = up/down. These are the
-  password and secret code entry, the save / continue / replay screens, the custom controller layout, the medals
-  page and the multiplayer setup screens. They can be added to the table one at a time.
-- Rotation of controls is ignored (no menu item found so far is rotated).
+- Screens without boxes take only right click = back and wheel = up/down: password and secret code entry, the
+  save / load / delete slot screens, the custom controller layout, player stats, the gallery, the briefing, the
+  multiplayer screens and the main menu's own dialog. Boxes for them can be made with the box editor and added to
+  `kBoxes`, one screen at a time (each needs its option's place in the script found first).
