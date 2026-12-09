@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "auto_load.h"
 #include "blood.h"
 #include "decals.h"
 #include "fov.h"
@@ -63,7 +64,8 @@ const app::GameInfo app::kGame = {
                 {"blood_splats", nullptr, &blood::g_splats_kept},
                 {"blood_size_min", nullptr, &blood::g_size_min},
                 {"blood_size_max", nullptr, &blood::g_size_max},
-                {"skip_intros", &movies::g_skip_intros, nullptr}},
+                {"skip_intros", &movies::g_skip_intros, nullptr},
+                {"auto_load", &autoload::g_enabled, nullptr}},
     .load = kbm::Load,                    // [controls] and [mouse] from the settings file's toml::table
     .save = kbm::Save,                    // writes them back into it
     .init = [] {                          // after the settings load: writes the default settings file if missing

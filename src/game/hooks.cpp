@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vector>
 
+#include "common/auto_load.h"
 #include "common/blood.h"
 #include "common/decals.h"
 #include "common/fov.h"
@@ -34,6 +35,7 @@ X86_FUNC(sub_00051690) {
     uint32_t studio = ctx.ecx;
     __imp__sub_00051690(ctx, base);
     menumouse::StudioInput(ctx, studio);
+    autoload::Frame(ctx);
 }
 
 // the studio's transform callback (action, transform), cdecl: 1 begins a control's drawing, 2 ends it; the pointer
@@ -511,4 +513,23 @@ X86_FUNC(sub_000A7550) {
     std::memcpy(&path, base + ctx.esp + 4, 4);
     movies::Opening(base, path);
     __imp__sub_000A7550(ctx, base);
+}
+
+// Loading the last game at launch (src/common/auto_load.h, docs/auto_load.md).
+// the front end's setup (thiscall on the progress object 0x2FA430; one argument): it makes the save manager and finds
+// the devices; the first time, auto_load loads the game last used
+X86_EXTERN_FUNC(__imp__sub_0007DAE0);
+X86_FUNC(sub_0007DAE0) {
+    __imp__sub_0007DAE0(ctx, base);
+    autoload::FrontEndReady(ctx);
+}
+
+// LoadGame (thiscall on 0x2FA430; device, index): the mission log's Load; a load that works is remembered
+X86_EXTERN_FUNC(__imp__sub_0007DEE0);
+X86_FUNC(sub_0007DEE0) {
+    uint32_t device, index;
+    std::memcpy(&device, base + ctx.esp + 4, 4);
+    std::memcpy(&index, base + ctx.esp + 8, 4);
+    __imp__sub_0007DEE0(ctx, base);
+    autoload::Loaded(device, index, (ctx.eax & 0xFF) != 0);
 }
