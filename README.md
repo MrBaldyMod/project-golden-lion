@@ -23,18 +23,18 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 - **High frame rates** - Play at 30, 60, 90, 120, 144, 165 or 240 FPS, or unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Menus stay at 60.
 
 ### Graphics
-- **More bullet holes** - Keep up to 16384 bullet holes before the oldest fade (512 is the game's own), with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.
-- **Blood** - Soldiers hit by bullets leave blood on the wall behind them and on the ground nearby. Splats are cut to the edges of the surface they land on, and none go on water or invisible walls. Fatal head shots give a cloud of blood. Turn it on or off in PC Options > Display; `blood_splats` and `blood_brightness` in `settings.toml`, and `blood_cloud.toml` for the cloud's look. Splat textures are PNGs in `resources\blood\wall` and `resources\blood\ground`.
+- **More bullet holes** - Keep up to 4096 bullet holes before the oldest go (512 is the game's default), in PC Options > Display, or up to 16384 with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.
+- **Blood** - Soldiers hit by bullets leave blood on the wall behind them and on the ground nearby. Splats are cut to the edges of the surface they land on. Fatal headshots give a cloud of blood. Turn it on or off in PC Options > Display; `settings.toml` contains its parameters, `blood_cloud.toml` controls the cloud's look. Splat textures are PNGs in `resources\blood\`.
 
 ### Controller
 Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 
 ### Keyboard and Mouse
-Rebindable keyboard and mouse controls with direct mouse aim, adjustable sensitivity and aim slowdown.
+Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse and aim sensitivity.
 
 - **Movement** - Diagonals move at full speed, and holding Left Shift walks at an adjustable speed (10-90%).
 
-- **Mouse in the menus** - A pointer in the main menu, the mission log and the pause screen. Hover to select, click to enter, right-click to go back, and use the wheel to scroll. The pointer hides in play, during movies and while you use the keyboard. The PC Options page works with the mouse too.
+- **Mouse in the menus** - A pointer in the main menu and pause screen. Hover to select, click to enter, right-click to go back, and use the wheel to scroll. The pointer hides in play, during movies and while you use the keyboard. The PC Options page works with the mouse too.
 
 ### General
 - **PC Options menu** - A PC Options box on the in-game Options screen opens a page of display, sound, mouse and keybind settings. Changes apply at once, without a restart, and are saved to `settings.toml`.

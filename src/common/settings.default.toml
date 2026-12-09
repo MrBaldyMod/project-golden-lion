@@ -17,7 +17,6 @@ hud_edges = true               # widescreen: the compass and ammo at the screen'
 max_decals = 512               # bullet holes kept before the oldest goes, 128 to 16384; 512 is the game's own (PC Options > Display: 512 to 4096)
 blood = true                   # blood splats on walls and the ground near soldiers hit by bullets
 blood_splats = 128             # blood splats kept before the oldest goes, 16 to 512 (PC Options > Display: 128, 256, 512)
-blood_brightness = 100         # percent, 10 to 100: blood splats are drawn unlit, lower darkens them
 blood_size_min = 50            # percent, 20 to 300: the smallest blood splat, of the base size (walls 0.6 m, ground 0.7 m)
 blood_size_max = 175           # percent, 20 to 300: the largest; each splat's size is picked at random between the two
 # renderer = "d3d12"           # "d3d11", "d3d12" or "vulkan"; left out, the best one for this PC is picked

@@ -592,12 +592,7 @@ bool LineTest(X86Context& ctx, V3 a, V3 b, Contact& out, int* passed = nullptr) 
 
 bool Enabled() { return std::atomic_ref<bool>(g_enabled).load(std::memory_order_relaxed); }
 
-// the splats' vertex colour: white dimmed by blood_brightness
-uint32_t Colour() {
-    uint32_t pct = std::clamp(g_brightness, kBrightnessMin, 100u);
-    uint32_t g = (255 * pct + 50) / 100;
-    return 0xFF000000u | g << 16 | g << 8 | g;
-}
+constexpr uint32_t kWhite = 0xFFFFFFFF;  // the splats' vertex colour: the texture as it is
 
 // a bin of that kind at random, or of any kind if there is none of it
 int PickBin(int kind) {
@@ -813,7 +808,7 @@ void WritePiece(uint32_t id, int bin, V3 centre, V3 n, V3 ta, V3 ua, float half,
         WF(v, q.x);
         WF(v + 4, q.y);
         WF(v + 8, q.z);
-        ::kernel::W32(v + 0xC, Colour());
+        ::kernel::W32(v + 0xC, kWhite);
         WF(v + 0x10, (st[k][0] + 1.0f) * 0.5f);
         WF(v + 0x14, (1.0f - st[k][1]) * 0.5f);
     }
@@ -1022,7 +1017,6 @@ bool Ready(X86Context& ctx) {
 
 bool g_enabled = true;
 uint32_t g_splats_kept = kSplatsDefault;
-uint32_t g_brightness = 100;
 uint32_t g_size_min = kSizeMinDefault, g_size_max = kSizeMaxDefault;
 
 void DecalsInit(X86Context& ctx) {
