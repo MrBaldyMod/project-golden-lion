@@ -44,8 +44,8 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable sensiti
 - Metrics display
 - Custom UI elements
 - Custom lighting
-- More customizable settings
-- Possible audio sliders
+- Main menu reworks
+- Possible audio sliders?
 - Direct3D 11 and Vulkan compatibility
 
 ## System Requirements
