@@ -104,7 +104,13 @@ Only the boxes that apply now are live:
 - A mission's level rows show while it is open. Box row n is the n-th entry that can be chosen, because the list
   shows only those. D-Day's flags are `0 1 1 0 0`: its briefing slot is empty.
 - The four game boxes are always live.
-- The multiplayer figurines are left out.
+- The multiplayer figurines are left out (keyboard and controller still reach them).
+- A move on the main menu goes the way round whose items in between cost least: the pistol (while live) 10, the
+  figurines 1, the rest 0; the shorter way on a tie. Highlighting the pistol even for one step starts its animation.
+- Only the box it lands on sounds. Menu sounds start through `0x7F780` (cdecl, one argument: a request record,
+  `+0` type, `+4` sound; overridden in hooks.cpp). While each browse step of a move is sent, the starts are held back
+  (the call returns -1, as a failed start does); when the index reaches the box, the requests held during the last
+  step are started again from copies (`0x40` bytes each). Steps in between make no sound.
 
 Hovering a box moves the selection straight to it. The browse events are sent one after another within one frame,
 reading the index after each, until it is the box's. The script's handlers run at once, so the steps in between

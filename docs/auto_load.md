@@ -45,7 +45,11 @@ The script built-ins that call SaveGame and LoadGame are in the big switch aroun
 
 `0x7DAE0` (thiscall on `0x2FA430`, one argument, from `0xA8040`) runs each time the front end is set up. It first
 calls `0x7D000`, which copies progress carried over in the loader data (the buffer from `0x7C5A0`, flag at `+0x2218`; probably `Z:\MohLoader.bin`, which is `0x221C` bytes) and
-sets `+0x18F0`. Then it makes the save manager and finds the devices (`0x7DC80`). After it returns:
+sets `+0x18F0`. It starts the shell's studio (`0x514B0`), makes the save manager and finds the devices (`0x7DC80`),
+then opens the studio's first screen (`0x515C0`, thiscall on the studio `0x2FA430 + 0x18F4`; 0, screen: `0xF` the main
+menu). The main menu's script reads the progress as it opens (the next mission's pistol shows only when there is
+one), so the load is done just before that call (an override of `0x515C0`, for the shell studio only; it was after
+`0x7DAE0` at first, and the pistol then showed only after leaving the main menu and coming back):
 
 1. The first time in a run only, and only when no progress was carried over (`+0x18F0` is 0).
 2. Select the hard disk (`0x78220(0)`) and list its saves (`0x783D0`).

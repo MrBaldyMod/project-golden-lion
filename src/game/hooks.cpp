@@ -64,6 +64,16 @@ X86_FUNC(sub_00045AC0) {
     menumouse::TextDone(ctx, font, x, y, text);
 }
 
+// a sound starts (cdecl, one argument: the request record): the pointer's browse steps hold back all but the last
+// step's sounds (menu_mouse.cpp); a held sound returns -1, as a failed start does
+X86_EXTERN_FUNC(__imp__sub_0007F780);
+X86_FUNC(sub_0007F780) {
+    uint32_t record;
+    std::memcpy(&record, base + ctx.esp + 4, 4);
+    if (menumouse::SoundStart(record)) return ::kernel::Return(ctx, 0xFFFFFFFFu, 0);
+    __imp__sub_0007F780(ctx, base);
+}
+
 // Frame pacing (docs/PLAN.md, M9; docs/frame_rate.md). Each present (0xA9690) cleared a flag and spun until the
 // game's vertical blank callback (0xA9590, from 0x9A890) set it, then swapped; the frame clock (0xA96C0) then counted
 // the blanks since its last call. The runtime raises guest blanks from its own 60 Hz thread and paces presents
@@ -516,12 +526,19 @@ X86_FUNC(sub_000A7550) {
 }
 
 // Loading the last game at launch (src/common/auto_load.h, docs/auto_load.md).
-// the front end's setup (thiscall on the progress object 0x2FA430; one argument): it makes the save manager and finds
-// the devices; the first time, auto_load loads the game last used
-X86_EXTERN_FUNC(__imp__sub_0007DAE0);
-X86_FUNC(sub_0007DAE0) {
-    __imp__sub_0007DAE0(ctx, base);
-    autoload::FrontEndReady(ctx);
+// a studio opens a screen (thiscall on the IStudio; 0, screen). The front end's setup (0x7DAE0, on the progress object
+// 0x2FA430) makes the save manager, finds the devices and then opens the shell's first screen here: the first time,
+// auto_load loads the game last used just before, so the main menu is set up from it (the next mission's pistol)
+X86_EXTERN_FUNC(__imp__sub_000515C0);
+X86_FUNC(sub_000515C0) {
+    constexpr uint32_t kShellStudio = 0x2FA430 + 0x18F4;
+    if (ctx.ecx == kShellStudio) {
+        uint32_t regs[8] = {ctx.eax, ctx.ecx, ctx.edx, ctx.ebx, ctx.esp, ctx.ebp, ctx.esi, ctx.edi};
+        autoload::FrontEndReady(ctx);
+        ctx.eax = regs[0], ctx.ecx = regs[1], ctx.edx = regs[2], ctx.ebx = regs[3];
+        ctx.esp = regs[4], ctx.ebp = regs[5], ctx.esi = regs[6], ctx.edi = regs[7];
+    }
+    __imp__sub_000515C0(ctx, base);
 }
 
 // LoadGame (thiscall on 0x2FA430; device, index): the mission log's Load; a load that works is remembered
