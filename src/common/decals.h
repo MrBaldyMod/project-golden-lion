@@ -12,11 +12,16 @@ namespace decals {
 bool DrawBin(X86Context& ctx, uint32_t bin, uint32_t arg);
 
 constexpr uint32_t kDefaultMax = 512, kMinMax = 128, kMaxMax = 16384;  // the game's own limit is 512
-extern uint32_t g_max;  // max_decals in settings.toml, taken at the first level start
+extern uint32_t g_max;  // max_decals in settings.toml (PC Options > Display), taken at each level start
 
 // the decal array's setup (0x45340, from the manager's Init): a max_decals array of the system region, set up as the
 // game sets up its own 512
 void InitArray();
+// the decals the array holds now (0 before the first level start), and max_decals within its limits
+uint32_t Slots();
+uint32_t Wanted();
+// after the manager's Reset (0x44DB0, each level start): a changed max_decals takes effect, the array made anew
+void Resize();
 // the next decal slot (0x44DF0, thiscall on the manager): past max_decals the oldest is taken back from its bin
 uint32_t NextSlot(X86Context& ctx, uint32_t manager);
 

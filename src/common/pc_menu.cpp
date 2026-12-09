@@ -30,6 +30,7 @@
 #include "audio/audio.h"
 #include "core/log.h"
 #include "blood.h"
+#include "decals.h"
 #include "fov.h"
 #include "widescreen.h"
 #include "kbm.h"
@@ -300,7 +301,9 @@ void SaveAll() {
         {"", "fov", std::to_string(fov::Degrees())},
         {"", "widescreen", widescreen::g_enabled ? "true" : "false"},
         {"", "hud_edges", widescreen::g_hud_edges ? "true" : "false"},
+        {"", "max_decals", std::to_string(decals::g_max)},
         {"", "blood", blood::g_enabled ? "true" : "false"},
+        {"", "blood_splats", std::to_string(blood::g_splats_kept)},
         {"", "audio_output", std::to_string(s.audio_output)},
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
@@ -453,12 +456,44 @@ std::vector<Row> Rows(int tab) {
                                 g_changed = true;
                             },
                             nullptr});
+            rows.push_back({"Bullet holes",
+                            "Bullet holes kept before the oldest go. 512 is the game's own. A change takes effect at "
+                            "the next level start or load.",
+                            [] {
+                                return std::to_string(decals::g_max) +
+                                       (decals::g_max == decals::kDefaultMax ? " (default)" : "");
+                            },
+                            nullptr,
+                            [](int dir) {
+                                uint32_t v = decals::g_max;
+                                Cycle(v, std::vector<uint32_t>{512, 1024, 2048, 4096}, dir);
+                                if (v == decals::g_max) return;
+                                decals::g_max = v;
+                                g_changed = true;
+                            },
+                            nullptr});
             rows.push_back({"Blood",
                             "Blood splats on walls and the ground near soldiers hit by bullets. Off, none are made "
                             "and those already there go.",
                             [] { return std::string(blood::g_enabled ? "On" : "Off"); }, nullptr,
                             [](int) {
                                 std::atomic_ref<bool>(blood::g_enabled).store(!blood::g_enabled);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Blood splats",
+                            "Blood splats kept before the oldest go. A change takes effect at the next level start "
+                            "or load.",
+                            [] {
+                                return std::to_string(blood::g_splats_kept) +
+                                       (blood::g_splats_kept == blood::kSplatsDefault ? " (default)" : "");
+                            },
+                            nullptr,
+                            [](int dir) {
+                                uint32_t v = blood::g_splats_kept;
+                                Cycle(v, std::vector<uint32_t>{128, 256, 512}, dir);
+                                if (v == blood::g_splats_kept) return;
+                                blood::g_splats_kept = v;
                                 g_changed = true;
                             },
                             nullptr});

@@ -113,9 +113,11 @@ bool Reserve(uint32_t count) {
 
 uint32_t g_max = kDefaultMax;
 
+uint32_t Wanted() { return g_max < kMinMax ? kMinMax : g_max > kMaxMax ? kMaxMax : g_max; }
+
 void InitArray() {
     if (!g_array) {
-        uint32_t n = g_max < kMinMax ? kMinMax : g_max > kMaxMax ? kMaxMax : g_max;
+        uint32_t n = Wanted();
         g_array = mem::AllocSystem(n * kDecal);
         if (g_array) {
             g_slots = n;
@@ -138,6 +140,24 @@ void InitArray() {
             ::kernel::W32(d + v * kStride + 0x14, uv[v][1]);
         }
     }
+}
+
+uint32_t Slots() { return g_slots; }
+
+void Resize() {
+    if (!g_array || g_array == 0x19AAC0 || Wanted() == g_slots) return;
+    // the manager's Reset has emptied every bin and zeroed the count: nothing points into the old array now
+    uint32_t old = g_array, slots = g_slots;
+    g_array = 0;
+    g_slots = 0;
+    InitArray();
+    if (g_array == 0x19AAC0) {  // no memory for the new size: keep the old array
+        g_array = old;
+        g_slots = slots;
+        ::kernel::W32(kManager + kList, g_array);
+        return;
+    }
+    mem::FreeSystem(old);
 }
 
 void DrawEarly() {
