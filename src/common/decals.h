@@ -20,4 +20,9 @@ void InitArray();
 // the next decal slot (0x44DF0, thiscall on the manager): past max_decals the oldest is taken back from its bin
 uint32_t NextSlot(X86Context& ctx, uint32_t manager);
 
+// The decals' bin drawn right after the level's opaque geometry (priority 1) instead of after the soldiers, shadows and
+// see-through surfaces (its own priority 5): a fading body is blended but writes depth, so decals drawn after it were
+// hidden behind it. After the manager's Init and each Reset; nothing happens if it's already there.
+void DrawEarly();
+
 }  // namespace decals

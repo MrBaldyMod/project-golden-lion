@@ -140,6 +140,46 @@ void InitArray() {
     }
 }
 
+void DrawEarly() {
+    // the render list (CRenderList, [0x1A7AC0]): root bins from +0x18, linked through bin +4 (previous) and +8 (next),
+    // kept sorted by the priority at bin +0x18 (0x71850 inserts a bin before the first with a higher one). Priorities
+    // seen: 0 sky, 1 level geometry, 2 soldiers, 3 the level's see-through surfaces, 4 shadows, 5 decals, 6+ particles
+    // and sprites.
+    constexpr uint32_t kList = 0x1A7AC0, kBin = 0x19A3E8 + 0x24, kPrev = 4, kNext = 8, kPriority = 0x18;
+    constexpr int32_t kEarly = 1;
+    uint32_t list = ::kernel::R32(kList);
+    if (!list) return;
+    auto prio = [](uint32_t b) { return int32_t(::kernel::R32(b + kPriority)); };
+    // in the list at all?
+    bool found = false;
+    uint32_t n = 0;
+    for (uint32_t b = ::kernel::R32(list + 0x18); b && n < 1000; b = ::kernel::R32(b + kNext), n++)
+        if (b == kBin) found = true;
+    if (!found) return;
+    // already right after the last bin of priority <= kEarly?
+    uint32_t prev = ::kernel::R32(kBin + kPrev);
+    uint32_t next = ::kernel::R32(kBin + kNext);
+    if (prio(kBin) == kEarly && (!prev || prio(prev) <= kEarly) && (!next || prio(next) > kEarly)) return;
+    // unlink
+    if (prev) ::kernel::W32(prev + kNext, next);
+    else ::kernel::W32(list + 0x18, next);
+    if (next) ::kernel::W32(next + kPrev, prev);
+    // insert before the first bin of a higher priority
+    ::kernel::W32(kBin + kPriority, uint32_t(kEarly));
+    uint32_t at = ::kernel::R32(list + 0x18), last = 0;
+    while (at && prio(at) <= kEarly) {
+        last = at;
+        at = ::kernel::R32(at + kNext);
+    }
+    ::kernel::W32(kBin + kPrev, last);
+    ::kernel::W32(kBin + kNext, at);
+    if (last) ::kernel::W32(last + kNext, kBin);
+    else ::kernel::W32(list + 0x18, kBin);
+    if (at) ::kernel::W32(at + kPrev, kBin);
+    LOGR("decals: drawn after the level's geometry, before the soldiers (before bin %08X, priority %d)", at,
+         at ? prio(at) : -1);
+}
+
 uint32_t NextSlot(X86Context& ctx, uint32_t manager) {
     if (!g_slots) InitArray();
     uint32_t count = ::kernel::R32(manager + kCount);
