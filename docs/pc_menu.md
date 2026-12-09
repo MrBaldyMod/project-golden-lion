@@ -73,6 +73,8 @@ whole screen).
 | Display | Display mode | `display_mode` |
 | | Vertical sync | `vsync` |
 | | Frame rate limit (30, 60, 90, 120, 144, 165, 240, Unlocked; in play, menus held at 60: [frame_rate.md](frame_rate.md)) | `fps_cap` |
+| | FPS counter (On, Off; frames a second and frame time, `src/common/fps_display.cpp`) | `show_fps` |
+| | Metrics location (Top left, Top right; label indented under FPS counter) | `fps_top_right` |
 | | TV safe area | `tv_safe_area` |
 | | Field of view (60 to 120, steps of 5, left/right arrows; applies at once) | `fov` |
 | | Widescreen (16:9 or 4:3; [widescreen.md](widescreen.md)) | `widescreen` |
