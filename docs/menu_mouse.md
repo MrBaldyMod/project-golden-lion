@@ -57,7 +57,7 @@ offsets are popped and taken from the next instruction).
 | Mission log (`MissionLog`, 243) | `kMission`, `kLevel`, `kSave` | See the table below. Not live while the question (C222) is enabled. |
 | | `kLogAnswer` | C222 the yes/no question (new game, ...), enabled while it is up: `+0x70` 0 yes (C227), 1 no (C228), Left/Right. |
 | Options (`Options_Main`, 23) | `kItem` | Enable flags: C1 passwords, C3 bonus, C5 controller, C7 audio, C9 difficulty, C11 subtitles; the PC box (`kPcBox`). The passwords box holds the bonus box; the smaller wins. |
-| Bonus (`opt_SecretCodes`, 41) | `kBonus` | C0 `+0xD8`, Up/Down, wraps over 10 and skips the codes not unlocked. C0 `+0x7C` is an array [2][10], data from `+0x88`: `[0][code]` (`+0x88 + 8 * code`) is 1 once unlocked; a box is live only then. Code 9 has no box. |
+| Bonus (`opt_SecretCodes`, 41) | `kBonus` | C0 `+0xD8`, Up/Down, wraps over 10 and skips the codes not unlocked. C0 `+0x7C` is an array [2][10], data from `+0x88`: `[0][code]` (`+0x88 + 8 * code`) is 1 once unlocked; a box is live only then. The script names only 9 codes (MOHton Torpedo to Snipe-o-Rama); slot 9 has no name and no box. |
 | Controller (`Controller_Main`, 26) | `kControllerOpt` | C0 `+0x78`, Left/Right, wraps over 5: 0 controls (C1), 1 invert (C5), 2 crosshairs (C8), 3 grenade cooking (C11), 4 vibration (C14). |
 | Audio (`opt_Audio_Main`, 19) | `kAudioOpt` | C0 `+0x78`, Left/Right, held at 0..1: 0 effects (C1), 1 music (C4). |
 | Subtitles (`Subtitle`, 4) | `kToggle` | One option: select flips C0 `+0x74` (on/off). A click on the box sends select. |
