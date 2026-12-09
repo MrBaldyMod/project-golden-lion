@@ -107,6 +107,9 @@ X86_EXTERN_FUNC(__imp__sub_000A8230);
 X86_FUNC(sub_000A8230) {
     framerate::GameFrame(base);
     __imp__sub_000A8230(ctx, base);
+    uint32_t eax = ctx.eax;
+    blood::Frame(ctx);  // the scripts have taken this frame's hits: fatal head shots get the blood cloud
+    ctx.eax = eax;
 }
 
 // an animation channel's blend weight (the decomp's AnimWgtProcess; cdecl (weight, frames)): steps it while
@@ -471,16 +474,26 @@ X86_FUNC(sub_00069100) {
     blood::HitEnd(ctx);
 }
 
+// the shell's enemies killed statistic (thiscall; the count, a flag), added to only by the script built-in
+// UpdatePlayerStats: the current script's soldier was killed (blood cloud on fatal head shots)
+X86_EXTERN_FUNC(__imp__sub_00079870);
+X86_FUNC(sub_00079870) {
+    blood::Killed();
+    __imp__sub_00079870(ctx, base);
+}
+
 // the decal manager's Init (once at startup, thiscall) and Reset (each level, thiscall): the blood splat bins join the
 // game's bins, and their splats are cleared with the game's decals
 X86_EXTERN_FUNC(__imp__sub_000453D0);
 X86_FUNC(sub_000453D0) {
     __imp__sub_000453D0(ctx, base);
+    decals::DrawEarly();
     blood::DecalsInit(ctx);
 }
 
 X86_EXTERN_FUNC(__imp__sub_00044DB0);
 X86_FUNC(sub_00044DB0) {
     __imp__sub_00044DB0(ctx, base);
+    decals::DrawEarly();
     blood::DecalsReset();
 }

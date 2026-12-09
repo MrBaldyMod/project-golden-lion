@@ -11,11 +11,13 @@
 // volume through its virtual +0x30 (argument 0). A CLine3 (start, end, end - start, length, length squared, two
 // "valid" bytes at +0x38/+0x39; 0x40 bytes) is wrapped as a line volume by 0x918C0 (thiscall on 0x50 bytes, the
 // line). A CCollision (0x90050 builds it: +0x18 the first contact, +0x1C the count) is filled by the volume's
-// virtual +0x24 (line volume, collision, 0) while the byte at 0x143E08 is 1; it returns 1 for no hit, 3 for a hit.
-// It adds no contacts and leaves the time at -1 (with the byte at 0 too), so the point is found by halving the line.
-// Contacts (if any) are pooled and linked through +0x2C; 0x900F0 gives them back. A contact has the normal at +0, the point at +0x10
-// and the surface triangle at +0x24, whose +0xC low 11 bits (signed) are the material; the material's decal index is
-// the int16 at +2 of its 12-byte entry in [[0x2FC2EC] + 0x34] (as GetDecalIndex 0xA99D0), -1 for none.
+// virtual +0x24 (TestCollision(CVolFiber), with the line volume, the collision and "asked"). Not asked, it returns
+// 1 for no hit and 3 for a line past a surface, with no contacts. Asked, with the collision's line bit (+0x10 bit 0)
+// set, a hit is 2 with the nearest triangle as the contact. Contacts are pooled and linked through +0x2C; 0x900F0
+// gives them back. A contact has the normal at +0, the point at +0x10 and the surface triangle at +0x24, whose +0xC
+// low 11 bits (signed) are the material. The material's 12-byte entry in [[0x2FC2EC] + 0x34]: bit 0 of +0 shoot-through
+// (IsShootThru 0xA9A30: bullets pass, as through invisible walls), the decal index the int16 at +2 (GetDecalIndex
+// 0xA99D0), -1 for none.
 //
 // The splats are decals of our own: a bin per texture, copied from the game's last bin (vtable 0x12FF98: Link
 // 0x45260 at +0xC, HasDecals 0x452F0 at +0x10; +4/+8 siblings, +0x1C count, +0x20 the first decal) with its material
@@ -31,6 +33,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -68,6 +71,16 @@ constexpr uint32_t kScriptObject = 0x2300;  // soldier: its script object
 constexpr uint32_t kContact = 0x18;         // collision: the contact
 constexpr uint32_t kForward = 0x40;         // vtable: forward vector into a 16-byte buffer
 constexpr uint32_t kEventHit = 43;
+// the kill: the enemies killed statistic (0x79870, thiscall on the shell; the count) is added to only by the script
+// built-in UpdatePlayerStats (stat 3, at 0x24F69), with the current script object at [0x17CEE0]. Health alone is not
+// enough: a soldier's script can leave it at 0 and keep going (seen on the U-boat).
+constexpr uint32_t kCurrentScript = 0x17CEE0;
+// the script object's +0xC is its game object (BSGO_Soldier, vtable 0x12E864), whose script data starts with
+// the health at +0x10 (GetScriptData, 0x91A20); the script takes event 43's damage off it when its thread next runs,
+// and the game reads 0 or less as dead. The script object's +0x10 is its unique id, -1 once destroyed.
+constexpr uint32_t kGameObject = 0xC, kUniqueId = 0x10, kHealth = 0x10;
+constexpr uint32_t kSoldierObjectVtable = 0x12E864;
+constexpr int kKillFrames = 120;  // gameplay frames to wait for the kill to be counted (it is by the next frame)
 
 // the world line test
 constexpr uint32_t kWorldNode = 0x2FC1A0;
@@ -83,11 +96,12 @@ constexpr uint32_t kChildren = 0x30;              // manager: first bin (its sce
 constexpr uint32_t kPrev = 4, kNext = 8, kCount = 0x1C, kHead = 0x20, kMaterial = 0x28;
 constexpr uint32_t kBuildMaterial = 0x4AD10;      // thiscall on the material, the texture header
 constexpr uint32_t kDecal = 0x68, kDecalNext = 0x60;
-constexpr uint32_t kMaxSplats = kSplatsMax;  // the ring's room; blood_splats of it are used
+constexpr uint32_t kPiecesPer = 4;  // ring room per splat kept: a splat cut to the surface is one or more pieces
+constexpr uint32_t kMaxPieces = kSplatsMax * kPiecesPer;  // the ring's room; blood_splats * kPiecesPer of it is used
 constexpr uint32_t kMaxTextures = 8;
 
 // how the splats are made
-constexpr float kReach = 2.0f;        // metres along the bullet's path past the body
+constexpr float kReach = 4.0f;        // metres along the bullet's path past the body
 constexpr float kConeDeg = 4.0f;      // jitter of that path
 constexpr float kSize = 0.6f;         // splat width in metres, before the random scale
 constexpr float kRaise = 0.01f;       // off the surface
@@ -109,18 +123,33 @@ struct Hit {
     uint32_t side = 0, kind = 0, shooter = 0;
 };
 Hit g_hit;
+
+// each soldier's last hit, until its script has taken it: dead then, the cloud if it was to the head
+struct LastHit {
+    uint32_t script = 0, object = 0, id = 0;
+    int32_t health = 0;  // before the hit
+    bool head = false;
+    float point[3]{}, normal[3]{}, dir[3]{};
+    int frames = 0;
+    bool killed = false;  // its script counted the kill
+};
+std::vector<LastHit> g_last;
+uint32_t g_unmatched = 0;  // kills counted this frame by a script that is none of those
 uint32_t g_scratch = 0;  // guest memory: the forward vector, the line, the line volume, the collision
 
-struct Splat {
+// a piece of a splat: one decal (a quad; a triangle repeats its last corner)
+struct Piece {
     uint32_t decal = 0;  // its 0x68 bytes in guest memory
     uint32_t bin = 0;    // which of our bins
+    uint32_t splat = 0;  // which splat it is part of
     bool used = false;
 };
 std::vector<uint32_t> g_textures;  // texture headers (contiguous memory)
 std::vector<int> g_kinds;          // each texture's kind
 std::vector<uint32_t> g_bins;      // our bins (system region), one per texture
-Splat g_splats[kMaxSplats];
-uint32_t g_ring = 0;     // splats kept: blood_splats, taken when the splats are first made
+Piece g_splats[kMaxPieces];
+uint32_t g_ring = 0;     // pieces kept: blood_splats * kPiecesPer, taken when the splats are first made
+uint32_t g_splat_id = 0;
 bool g_manager = false;  // the decal manager's Init has run
 uint32_t g_next = 0;
 bool g_loaded = false;
@@ -350,7 +379,7 @@ void Relink() {
         ::kernel::W32(b + kCount, 0);
     }
     for (uint32_t k = 0; k < g_ring; k++) {
-        const Splat& s = g_splats[(g_next + g_ring - 1 - k) % g_ring];
+        const Piece& s = g_splats[(g_next + g_ring - 1 - k) % g_ring];
         if (!s.used || s.bin >= g_bins.size()) continue;
         uint32_t b = g_bins[s.bin];
         ::kernel::W32(s.decal + kDecalNext, ::kernel::R32(b + kHead));
@@ -364,10 +393,29 @@ void Relink() {
 struct Contact {
     V3 point, normal;
     int decal = -1;
+    bool shoot_thru = false;  // a surface bullets pass through (invisible walls, fences): no splat on it
+    int material = -1;        // the surface's material (per level); -1 none or unknown
+    int sound = 0;            // its impact sound and particle effect id (the same ids in every level)
+    uint32_t effect = 0;
+    uint32_t tri = 0, object = 0;  // the collision triangle (CDBTri) and the volume hit (a CCDBObject for the level)
 };
 
+// Water: there is no flag for it, so it is known by its impact effect (material entry +8; the ids are the same in every
+// level). 22DE33EE is the splash (Eye of the Storm, dev log 2026-12-08). Water is shoot-through too, but a line stops
+// at it: no splat on it or on the bottom under it.
+constexpr uint32_t kWaterEffects[] = {0x22DE33EE};
+
+bool Water(const Contact& c) {
+    for (uint32_t e : kWaterEffects)
+        if (e && c.effect == e) return true;
+    return false;
+}
+
 // one world test of the line a-b with the byte at 0x143E08 set to flag: 0 nothing, 1 a hit without contacts (the
-// yes/no test), 2 a hit with its nearest contact in out
+// yes/no test), 2 a hit with its nearest contact in out. Contacts come only when the test is asked for them (its
+// third argument; the triangle line test 0x3AEE0 adds none otherwise); the collision's line bit (+0x10 bit 0) makes
+// the world volume keep the nearest compartment's contact (0x932B0) and the triangle test give each hit as a
+// contact (result 2) with the triangle.
 int Test(X86Context& ctx, V3 a, V3 b, uint8_t flag, Contact* out) {
     uint32_t world = ::kernel::R32(kWorldNode);
     if (!world || !g_scratch) return 0;
@@ -388,8 +436,9 @@ int Test(X86Context& ctx, V3 a, V3 b, uint8_t flag, Contact* out) {
     if (volume) {
         uint8_t saved = *static_cast<uint8_t*>(::kernel::HostPtr(kTestFlag));
         *static_cast<uint8_t*>(::kernel::HostPtr(kTestFlag)) = flag;
+        if (out) *static_cast<uint8_t*>(::kernel::HostPtr(col + 0x10)) |= 1;
         ctx.ecx = volume;
-        uint32_t r = ::kernel::CallGuest(ctx, ::kernel::R32(::kernel::R32(volume) + 0x24), {vol, col, 0});
+        uint32_t r = ::kernel::CallGuest(ctx, ::kernel::R32(::kernel::R32(volume) + 0x24), {vol, col, out ? 1u : 0u});
         *static_cast<uint8_t*>(::kernel::HostPtr(kTestFlag)) = saved;
         if (r != 1) got = 1;
         float best = 1e30f;
@@ -402,13 +451,27 @@ int Test(X86Context& ctx, V3 a, V3 b, uint8_t flag, Contact* out) {
             out->point = p;
             out->normal = Norm(V3{F(c), F(c + 4), F(c + 8)});
             out->decal = -1;
+            out->shoot_thru = false;
+            out->material = -1;
+            out->sound = 0;
+            out->effect = 0;
             uint32_t tri = ::kernel::R32(c + 0x24), table = ::kernel::R32(kMaterials);
+            out->tri = tri;
+            out->object = ::kernel::R32(c + 0x28);
             if (tri && table && ::kernel::R32(table + 0x34)) {
                 int32_t mat = int32_t(::kernel::R32(tri + 0xC) << 21) >> 21;
                 if (mat >= 0) {
+                    uint32_t entry = ::kernel::R32(table + 0x34) + uint32_t(mat) * 12;
                     int16_t idx;
-                    std::memcpy(&idx, ::kernel::HostPtr(::kernel::R32(table + 0x34) + uint32_t(mat) * 12 + 2), 2);
+                    std::memcpy(&idx, ::kernel::HostPtr(entry + 2), 2);
                     out->decal = idx;
+                    // IsShootThru 0xA9A30: bit 0 of the entry's first byte
+                    out->shoot_thru = (*static_cast<uint8_t*>(::kernel::HostPtr(entry)) & 1) != 0;
+                    int16_t snd;
+                    std::memcpy(&snd, ::kernel::HostPtr(entry + 4), 2);
+                    out->material = mat;
+                    out->sound = snd;
+                    out->effect = ::kernel::R32(entry + 8);  // GetParticleCRC 0xA99F0
                 }
             }
             got = 2;
@@ -434,12 +497,36 @@ bool Bisect(X86Context& ctx, V3 a, V3 b, V3& point, int steps = 12) {
 }
 
 constexpr int kDecalUnknown = -2;  // found by yes/no tests: no surface, so no material
+constexpr int kThruMax = 8;         // shoot-through surfaces passed on one line at most
+constexpr float kThruStep = 0.02f;  // how far past one the line goes on
 
-// where a-b first meets the world. The test gives no contacts (with the byte at 0x143E08 at 0 or 1 alike), so the
-// point comes from halving the line and the facing from two lines 5 cm beside it
-bool LineTest(X86Context& ctx, V3 a, V3 b, Contact& out) {
-    if (!Bisect(ctx, a, b, out.point)) return false;
+// where a-b first meets a surface a bullet would stop at: the nearest contact, its normal facing a. A shoot-through
+// surface (an invisible wall, a fence) is passed as the bullet passes it (CWorldObject::HandleBulletCollision); passed
+// counts them. Should the test give no contact, the point comes from halving the line and the facing from two lines
+// 5 cm beside it (no surface then).
+bool LineTest(X86Context& ctx, V3 a, V3 b, Contact& out, int* passed = nullptr) {
     V3 d = Norm(b - a);
+    for (int i = 0;; i++) {
+        Contact c;
+        int got = Test(ctx, a, b, 0, &c);
+        if (got == 0) return false;
+        if (got == 1) {  // a hit without a contact
+            static bool told = false;
+            if (!told) LOGR("blood: a line test hit without a contact; halving the line instead");
+            told = true;
+            break;
+        }
+        if (c.shoot_thru && !Water(c)) {
+            if (passed) ++*passed;
+            a = c.point + d * kThruStep;
+            if (i + 1 >= kThruMax || Dot(b - a, d) <= 0) return false;
+            continue;
+        }
+        out = c;
+        if (Dot(out.normal, d) > 0) out.normal = out.normal * -1.0f;
+        return true;
+    }
+    if (!Bisect(ctx, a, b, out.point)) return false;
     V3 t = Norm(Cross(std::fabs(d.z) < 0.9f ? V3{0, 0, 1} : V3{1, 0, 0}, d)), u = Cross(d, t);
     constexpr float kSide = 0.05f;
     V3 p1, p2;
@@ -485,53 +572,297 @@ constexpr int kFitTries = 3;
 bool Fits(X86Context& ctx, V3 p, V3 n, V3 tt, V3 uu) {
     const float at[8][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {0, -1}, {1, 0}, {0, 1}, {-1, 0}};
     for (auto& o : at) {
-        V3 q = p + tt * o[0] + uu * o[1], hit;
-        if (!Bisect(ctx, q + n * kFitReach, q - n * kFitReach, hit, 8)) return false;
-        if (std::fabs(Dot(hit - p, n)) > kFitDepth) return false;
+        V3 q = p + tt * o[0] + uu * o[1];
+        Contact c;  // shoot-through surfaces passed (an invisible wall just in front of the wall), water a miss
+        if (!LineTest(ctx, q + n * kFitReach, q - n * kFitReach, c) || Water(c)) return false;
+        if (std::fabs(Dot(c.point - p, n)) > kFitDepth) return false;
     }
     return true;
 }
 
-// a splat of that kind at p on the surface facing n, at most size wide, randomly turned; shrunk to fit the surface
-// or skipped. Gives the width placed, 0 for none.
-float Place(X86Context& ctx, V3 p, V3 n, float size, int kind) {
-    int bin = PickBin(kind);
-    if (bin < 0) return 0;
-    V3 t = Norm(Cross(std::fabs(n.z) < 0.9f ? V3{0, 0, 1} : V3{1, 0, 0}, n));
-    V3 u = Cross(n, t);
-    float a = Rand(0.0f, 6.2831853f), c = std::cos(a), sn = std::sin(a);
-    V3 tt, uu;
-    bool fits = false;
-    for (int i = 0; i < kFitTries && !fits; i++, size *= kFitShrink) {
-        tt = (t * c + u * sn) * (size * 0.5f);
-        uu = (u * c - t * sn) * (size * 0.5f);
-        fits = Fits(ctx, p, n, tt, uu);
+// ---- cutting a splat to the surface ----
+//
+// The contact's +0x28 is the volume hit: a compartment's CCDBObject, +0x30 its collision database (CDB; Xbox
+// CCDBObject::Init 0x3EC70 reads it there, GC has it at +4). The database (world space): +0x30 the root branch. A branch: +0 type (1 a branch, else a leaf), +4 front, +8 back, +0xC plane
+// (normal, d). A leaf: +0x40 group count, +0x44 group pointers. A group: the triangles of one plane: +0 normal, +0xC d,
+// +0x10 count (negated while a test has it marked), +0x14 triangle pointers. A triangle (CDBTri): three vertex
+// pointers, +0xC the info word (material in its low 11 bits). GC CCDBObject::GetIntersectingTris walks it the same way.
+
+constexpr uint32_t kCdbOfObject = 0x30;  // CCDBObject: its database
+constexpr float kPlaneDot = 0.985f;     // a group's normal within ~10 degrees of the hit triangle's
+constexpr float kPlaneDist = 0.03f;     // and its plane within this of the hit point
+constexpr int kMaxSplatPieces = 32;     // quads a splat may take
+constexpr float kFullArea = 3.98f;      // of 4: the square is covered, drawn as one quad
+
+// guest reads checked against the memory's committed regions (the walk follows the level's pointers)
+struct Region {
+    uint32_t lo = 0, hi = 0;
+};
+Region g_regions[8];
+uint32_t g_region_next = 0;
+
+bool Readable(uint32_t va, uint32_t size) {
+    if (!va || (va & 3)) return false;
+    for (const Region& r : g_regions)
+        if (va >= r.lo && va + size <= r.hi && va + size > va) return true;
+    MEMORY_BASIC_INFORMATION mi;
+    if (VirtualQuery(::kernel::g_base + va, &mi, sizeof(mi)) != sizeof(mi) || mi.State != MEM_COMMIT ||
+        (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+        return false;
+    uint64_t lo = uint64_t(static_cast<uint8_t*>(mi.BaseAddress) - ::kernel::g_base);
+    uint64_t hi = lo + mi.RegionSize;
+    if (hi > 0xFFFFFFFFull) hi = 0xFFFFFFFFull;
+    g_regions[g_region_next++ % 8] = {uint32_t(lo), uint32_t(hi)};
+    return va + size <= hi;
+}
+
+V3 RV(uint32_t va) { return V3{F(va), F(va + 4), F(va + 8)}; }
+
+struct Plane {
+    V3 n;
+    float d;
+};
+
+// every triangle of the database within radius r of p lying in the plane (point p, normal n): the groups on that plane
+// facing the way the hit triangle's group faces (either way while it isn't found). False if the walk can't be trusted.
+bool PlaneTris(uint32_t db, uint32_t hit_tri, V3 p, V3 n, float r, std::vector<uint32_t>& tris,
+               std::vector<Plane>& planes) {
+    if (!Readable(db, 0x38)) return false;
+    uint32_t root = ::kernel::R32(db + 0x30);
+    struct Group {
+        uint32_t va;
+        Plane plane;
+        bool same;  // faces as n does
+    };
+    std::vector<Group> groups;
+    int facing = 0;  // the hit triangle's group: 1 as n, -1 against it
+    uint32_t stack[64];
+    int top = 0, nodes = 0;
+    if (Readable(root, 0x1C)) stack[top++] = root;
+    while (top > 0) {
+        uint32_t node = stack[--top];
+        if (++nodes > 4096) return false;
+        V3 pn = RV(node + 0xC);
+        float side = Dot(pn, p) - F(node + 0x18);
+        float dist = side > r ? side - r : side < -r ? side + r : 0.0f;
+        for (int k = 0; k < 2; k++) {
+            uint32_t child = ::kernel::R32(node + 4 + 4 * k);
+            if (!child || (k == 0 ? dist < 0 : dist > 0)) continue;
+            if (!Readable(child, 4)) return false;
+            if (::kernel::R32(child) == 1) {
+                if (!Readable(child, 0x1C) || top >= 64) return false;
+                stack[top++] = child;
+                continue;
+            }
+            if (!Readable(child, 0x44)) return false;
+            uint32_t count = ::kernel::R32(child + 0x40);
+            if (count > 4096 || !Readable(child + 0x44, 4 * std::max(count, 1u))) return false;
+            for (uint32_t g = 0; g < count; g++) {
+                uint32_t gva = ::kernel::R32(child + 0x44 + 4 * g);
+                if (!Readable(gva, 0x14)) return false;
+                V3 gn = RV(gva);
+                float gd = F(gva + 0xC), dot = Dot(gn, n);
+                if (std::fabs(dot) < kPlaneDot || std::fabs(Dot(gn, p) - gd) > kPlaneDist) continue;
+                if (std::any_of(groups.begin(), groups.end(), [&](const Group& x) { return x.va == gva; })) continue;
+                groups.push_back({gva, {gn, gd}, dot > 0});
+            }
+        }
     }
-    if (!fits) return 0;
-    size /= kFitShrink;
-    Splat& s = g_splats[g_next];
+    for (const Group& g : groups) {
+        int32_t count = int32_t(::kernel::R32(g.va + 0x10));
+        uint32_t n_tris = uint32_t(count < 0 ? -count : count);
+        if (n_tris > 4096 || !Readable(g.va + 0x14, 4 * std::max(n_tris, 1u))) return false;
+        for (uint32_t t = 0; t < n_tris; t++)
+            if (::kernel::R32(g.va + 0x14 + 4 * t) == hit_tri) facing = g.same ? 1 : -1;
+    }
+    if (!facing) return false;  // the hit triangle wasn't found: not this database, or not where it was thought
+    for (const Group& g : groups) {
+        if ((g.same ? 1 : -1) != facing) continue;
+        int32_t count = int32_t(::kernel::R32(g.va + 0x10));
+        uint32_t n_tris = uint32_t(count < 0 ? -count : count);
+        for (uint32_t t = 0; t < n_tris; t++) {
+            uint32_t tri = ::kernel::R32(g.va + 0x14 + 4 * t);
+            if (!Readable(tri, 0x10) || std::find(tris.begin(), tris.end(), tri) != tris.end()) continue;
+            tris.push_back(tri);
+            planes.push_back(g.plane);
+        }
+    }
+    return true;
+}
+
+// a triangle's material says bullets pass it (an invisible wall's face): no blood on it
+bool ShootThru(uint32_t tri) {
+    uint32_t table = ::kernel::R32(kMaterials);
+    if (!table || !::kernel::R32(table + 0x34)) return false;
+    int32_t mat = int32_t(::kernel::R32(tri + 0xC) << 21) >> 21;
+    if (mat < 0) return false;
+    uint32_t entry = ::kernel::R32(table + 0x34) + uint32_t(mat) * 12;
+    return (*static_cast<uint8_t*>(::kernel::HostPtr(entry)) & 1) != 0;
+}
+
+// a polygon in the splat's square (s, t in -1..1) cut by s or t against a limit (Sutherland-Hodgman)
+using Poly = std::vector<std::array<float, 2>>;
+Poly ClipEdge(const Poly& in, int axis, float sign) {
+    Poly out;
+    for (size_t i = 0; i < in.size(); i++) {
+        const auto& a = in[i];
+        const auto& b = in[(i + 1) % in.size()];
+        float da = 1.0f - sign * a[axis], db = 1.0f - sign * b[axis];  // >= 0 inside
+        if (da >= 0) out.push_back(a);
+        if ((da >= 0) != (db >= 0)) {
+            float f = da / (da - db);
+            out.push_back({a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f});
+        }
+    }
+    return out;
+}
+
+float Area(const Poly& p) {
+    float a = 0;
+    for (size_t i = 0; i < p.size(); i++) {
+        const auto& u = p[i];
+        const auto& v = p[(i + 1) % p.size()];
+        a += u[0] * v[1] - v[0] * u[1];
+    }
+    return a * 0.5f;
+}
+
+// the next ring slot for a piece of splat id; a splat whose piece it held goes whole
+Piece& TakePiece(uint32_t id) {
+    Piece& s = g_splats[g_next];
+    if (s.used && s.splat != id) {
+        uint32_t old = s.splat;
+        for (uint32_t k = 0; k < g_ring; k++) {
+            Piece& o = g_splats[(g_next + k) % g_ring];
+            if (!o.used || o.splat != old) break;
+            o.used = false;
+        }
+    }
     g_next = (g_next + 1) % g_ring;
+    return s;
+}
+
+// writes one piece: four corners on their planes, raised off the surface, with the square's UVs
+void WritePiece(uint32_t id, int bin, V3 centre, V3 n, V3 ta, V3 ua, float half, const std::array<float, 2>* st,
+                const Plane* pl) {
+    Piece& s = TakePiece(id);
     s.used = true;
     s.bin = uint32_t(bin);
-    V3 centre = p + n * kRaise;
-    const V3 corner[4] = {centre - tt - uu, centre + tt - uu, centre + tt + uu, centre - tt + uu};
+    s.splat = id;
     static const bool flip = [] {
         const char* v = std::getenv("MOHF_BLOOD_FLIP");
         return v && *v && *v != '0';
     }();
-    const float uv[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
     for (int i = 0; i < 4; i++) {
-        uint32_t v = s.decal + i * 24;
         int k = flip ? (4 - i) % 4 : i;  // the other winding, should the draw cull ours
-        WF(v, corner[k].x);
-        WF(v + 4, corner[k].y);
-        WF(v + 8, corner[k].z);
+        V3 q = centre + ta * (st[k][0] * half) + ua * (st[k][1] * half);
+        if (pl) {  // onto the triangle's own plane, along the splat's normal
+            float dn = Dot(pl->n, n);
+            if (std::fabs(dn) > 0.1f) q = q + n * ((pl->d - Dot(pl->n, q)) / dn);
+        }
+        q = q + n * kRaise;
+        uint32_t v = s.decal + i * 24;
+        WF(v, q.x);
+        WF(v + 4, q.y);
+        WF(v + 8, q.z);
         ::kernel::W32(v + 0xC, Colour());
-        WF(v + 0x10, uv[k][0]);
-        WF(v + 0x14, uv[k][1]);
+        WF(v + 0x10, (st[k][0] + 1.0f) * 0.5f);
+        WF(v + 0x14, (1.0f - st[k][1]) * 0.5f);
+    }
+}
+
+// the square cut to the surface's triangles. Gives the share of the square covered (0..1), -1 when the surface's
+// triangles can't be had (no contact triangle, not a level database).
+float PlaceCut(V3 p, V3 n, V3 ta, V3 ua, float half, int bin, const Contact& c, int& pieces) {
+    pieces = 0;
+    if (!c.tri || !c.object || !Readable(c.object, kCdbOfObject + 4)) return -1;
+    std::vector<uint32_t> tris;
+    std::vector<Plane> planes;
+    if (!PlaneTris(::kernel::R32(c.object + kCdbOfObject), c.tri, p, n, half * 1.415f + 0.01f, tris, planes)) return -1;
+    struct Cut {
+        Poly poly;
+        size_t plane;
+    };
+    std::vector<Cut> cuts;
+    float area = 0;
+    for (size_t i = 0; i < tris.size(); i++) {
+        uint32_t tri = tris[i];
+        if (ShootThru(tri)) continue;
+        Poly poly;
+        bool ok = true;
+        for (int k = 0; k < 3; k++) {
+            uint32_t vp = ::kernel::R32(tri + 4 * k);
+            if (!Readable(vp, 12)) {
+                ok = false;
+                break;
+            }
+            V3 d = RV(vp) - p;
+            poly.push_back({Dot(d, ta) / half, Dot(d, ua) / half});
+        }
+        if (!ok) continue;
+        for (int axis = 0; axis < 2 && poly.size() >= 3; axis++)
+            for (float sign : {1.0f, -1.0f})
+                if (poly.size() >= 3) poly = ClipEdge(poly, axis, sign);
+        if (poly.size() < 3) continue;
+        float a = Area(poly);
+        if (std::fabs(a) < 1e-4f) continue;
+        if (a < 0) std::reverse(poly.begin(), poly.end());
+        area += std::fabs(a);
+        cuts.push_back({std::move(poly), i});
+    }
+    if (cuts.empty()) return 0;
+    uint32_t id = ++g_splat_id;
+    if (area >= kFullArea) {  // the surface covers the square: one quad, on the hit's plane
+        static const std::array<float, 2> sq[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        WritePiece(id, bin, p, n, ta, ua, half, sq, nullptr);
+        pieces = 1;
+        Relink();
+        return 1.0f;
+    }
+    for (const Cut& cut : cuts) {
+        const Poly& poly = cut.poly;
+        // a fan of quads: (0, i, i+1, i+2); a last triangle repeats its last corner
+        for (size_t i = 1; i + 1 < poly.size() && pieces < kMaxSplatPieces; i += 2) {
+            std::array<float, 2> q[4] = {poly[0], poly[i], poly[i + 1], poly[std::min(i + 2, poly.size() - 1)]};
+            WritePiece(id, bin, p, n, ta, ua, half, q, &planes[cut.plane]);
+            pieces++;
+        }
     }
     Relink();
-    return size;
+    return std::min(area / 4.0f, 1.0f);
+}
+
+// a splat of that kind at the contact, size wide, randomly turned, cut to the surface's triangles where it would hang
+// past an edge. Without the surface's triangles (no contact triangle), the old check: shrunk to fit or skipped. Gives
+// the share of the square placed (1 whole, 0 none) and the width placed.
+float Place(X86Context& ctx, const Contact& c, float& size, int kind, int& pieces) {
+    pieces = 0;
+    int bin = PickBin(kind);
+    if (bin < 0) return 0;
+    V3 p = c.point, n = c.normal;
+    V3 t = Norm(Cross(std::fabs(n.z) < 0.9f ? V3{0, 0, 1} : V3{1, 0, 0}, n));
+    V3 u = Cross(n, t);
+    float a = Rand(0.0f, 6.2831853f), co = std::cos(a), sn = std::sin(a);
+    V3 ta = t * co + u * sn, ua = u * co - t * sn;  // the square's axes
+    float cut = PlaceCut(p, n, ta, ua, size * 0.5f, bin, c, pieces);
+    if (cut >= 0) return cut;
+    static bool told = false;
+    if (!told) HIT_LOG("blood:   (no collision triangles for a splat: the shrink-to-fit check instead)");
+    told = true;
+    V3 tt, uu;
+    bool fits = false;
+    for (int i = 0; i < kFitTries && !fits; i++, size *= kFitShrink) {
+        tt = ta * (size * 0.5f);
+        uu = ua * (size * 0.5f);
+        fits = Fits(ctx, p, n, tt, uu);
+    }
+    if (!fits) return 0;
+    size /= kFitShrink;
+    static const std::array<float, 2> sq[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    WritePiece(++g_splat_id, bin, p, n, ta, ua, size * 0.5f, sq, nullptr);
+    pieces = 1;
+    Relink();
+    return 1.0f;
 }
 
 void WallSplat(X86Context& ctx, const Hit& h) {
@@ -543,21 +874,25 @@ void WallSplat(X86Context& ctx, const Hit& h) {
     dir = Norm(dir + t * (r * std::cos(a)) + u * (r * std::sin(a)));
     V3 start{h.point[0], h.point[1], h.point[2]};
     Contact c;
-    if (!LineTest(ctx, start, start + dir * kReach, c)) {
-        HIT_LOG("blood:   no wall within %.1f m", kReach);
+    int passed = 0;
+    if (!LineTest(ctx, start, start + dir * kReach, c, &passed)) {
+        HIT_LOG("blood:   no wall within %.1f m (%d shoot-through passed)", kReach, passed);
         return;
     }
     float dist = std::sqrt(Dot(c.point - start, c.point - start));
-    if (std::fabs(c.normal.z) > 0.7f || Dot(c.normal, dir) > -0.2f || c.decal == -1) {
-        HIT_LOG("blood:   surface %.2f m away skipped: normal %.2f %.2f %.2f, decal type %d", dist, c.normal.x,
-             c.normal.y, c.normal.z, c.decal);
+    if (std::fabs(c.normal.z) > 0.7f || Dot(c.normal, dir) > -0.2f || Water(c)) {
+        HIT_LOG("blood:   surface %.2f m away skipped: normal %.2f %.2f %.2f, %s", dist, c.normal.x, c.normal.y,
+                c.normal.z, Water(c) ? "water" : "not a wall facing the shot");
         return;
     }
-    float want = kSize * Rand(0.8f, 1.25f);
-    [[maybe_unused]] float size = Place(ctx, c.point, c.normal, want, kWall);
-    HIT_LOG("blood:   wall splat %.2f m behind at %.2f %.2f %.2f, normal %.2f %.2f %.2f: %s %.2f m (of %.2f)", dist,
-            c.point.x, c.point.y, c.point.z, c.normal.x, c.normal.y, c.normal.z,
-            size <= 0 ? "doesn't fit," : size < want ? "shrunk to" : "placed,", size, want);
+    float want = kSize * Rand(0.8f, 1.25f), size = want;
+    int pieces = 0;
+    [[maybe_unused]] float placed = Place(ctx, c, size, kWall, pieces);
+    HIT_LOG("blood:   wall splat %.2f m behind at %.2f %.2f %.2f, normal %.2f %.2f %.2f, material %d (decal type %d, "
+            "sound %d, effect %08X), %d shoot-through passed: %s %.2f m (of %.2f), %.0f%% on the surface, %d pieces",
+            dist, c.point.x, c.point.y, c.point.z, c.normal.x, c.normal.y, c.normal.z, c.material, c.decal, c.sound,
+            c.effect, passed,
+            placed <= 0 ? "none," : size < want * 0.99f ? "shrunk to" : "placed,", size, want, placed * 100.0f, pieces);
 }
 
 // a splat on the ground near the hit: a random point within kGroundRadius of a centre a little on along the bullet's
@@ -568,26 +903,30 @@ void GroundSplat(X86Context& ctx, const Hit& h) {
     float a = Rand(0.0f, 6.2831853f), r = kGroundRadius * std::sqrt(Rand(0, 1));
     V3 from = hit + flat * kGroundAhead + V3{std::cos(a) * r, std::sin(a) * r, 0};
     // not through a wall: stop short of one between the hit and that point
-    V3 wall;
-    if (Bisect(ctx, hit, from, wall)) {
+    Contact wall;
+    if (LineTest(ctx, hit, from, wall)) {
         V3 back = Norm(hit - from);
-        from = wall + back * 0.05f;
+        from = wall.point + back * 0.05f;
     }
     Contact c;
-    if (!LineTest(ctx, from, from + V3{0, 0, -kGroundDrop}, c)) {
-        HIT_LOG("blood:   no ground within %.1f m", kGroundDrop);
+    int passed = 0;
+    if (!LineTest(ctx, from, from + V3{0, 0, -kGroundDrop}, c, &passed)) {
+        HIT_LOG("blood:   no ground within %.1f m (%d shoot-through passed)", kGroundDrop, passed);
         return;
     }
-    if (c.normal.z < 0.7f) {
-        HIT_LOG("blood:   ground %.2f m down skipped: normal %.2f %.2f %.2f", from.z - c.point.z, c.normal.x,
-                c.normal.y, c.normal.z);
+    if (c.normal.z < 0.7f || Water(c)) {
+        HIT_LOG("blood:   ground %.2f m down skipped: normal %.2f %.2f %.2f, %s", from.z - c.point.z, c.normal.x,
+                c.normal.y, c.normal.z, Water(c) ? "water" : "not flat");
         return;
     }
-    float want = kGroundSize * Rand(0.8f, 1.3f);
-    [[maybe_unused]] float size = Place(ctx, c.point, c.normal, want, kGround);
-    HIT_LOG("blood:   ground splat %.2f m down at %.2f %.2f %.2f, normal %.2f %.2f %.2f: %s %.2f m (of %.2f)",
-            from.z - c.point.z, c.point.x, c.point.y, c.point.z, c.normal.x, c.normal.y, c.normal.z,
-            size <= 0 ? "doesn't fit," : size < want ? "shrunk to" : "placed,", size, want);
+    float want = kGroundSize * Rand(0.8f, 1.3f), size = want;
+    int pieces = 0;
+    [[maybe_unused]] float placed = Place(ctx, c, size, kGround, pieces);
+    HIT_LOG("blood:   ground splat %.2f m down at %.2f %.2f %.2f, normal %.2f %.2f %.2f, material %d (decal type %d, "
+            "sound %d, effect %08X), %d shoot-through passed: %s %.2f m (of %.2f), %.0f%% on the surface, %d pieces",
+            from.z - c.point.z, c.point.x, c.point.y, c.point.z, c.normal.x, c.normal.y, c.normal.z, c.material, c.decal,
+            c.sound, c.effect, passed,
+            placed <= 0 ? "none," : size < want * 0.99f ? "shrunk to" : "placed,", size, want, placed * 100.0f, pieces);
 }
 
 // the textures, our bins and their splats, made the first time blood is on after the decal manager's Init; our bins
@@ -599,7 +938,7 @@ bool Ready(X86Context& ctx) {
     if (g_textures.empty() || !g_scratch) return false;
     uint32_t model = kManager + kBins + (kGameBins - 1) * kBinBytes;
     if (g_bins.empty()) {
-        g_ring = std::clamp(g_splats_kept, kSplatsMin, kSplatsMax);
+        g_ring = std::clamp(g_splats_kept, kSplatsMin, kSplatsMax) * kPiecesPer;
         uint32_t decals = mem::AllocSystem(g_ring * kDecal, 16);
         if (!decals) return false;
         for (uint32_t i = 0; i < g_ring; i++) g_splats[i].decal = decals + i * kDecal;
@@ -615,7 +954,7 @@ bool Ready(X86Context& ctx) {
             ctx.ecx = ecx;
             g_bins.push_back(bin);
         }
-        LOGR("blood: %zu splat bins made from bin %u, %u splats kept", g_bins.size(), kGameBins - 1, g_ring);
+        LOGR("blood: %zu splat bins made from bin %u, room for %u splat pieces", g_bins.size(), kGameBins - 1, g_ring);
         // the scene node part of the model (vtable, its data before the material)
         for (uint32_t bin : g_bins) {
             std::memcpy(::kernel::HostPtr(bin), ::kernel::HostPtr(model), kMaterial);
@@ -634,6 +973,7 @@ uint32_t g_brightness = 100;
 
 void DecalsInit(X86Context& ctx) {
     g_manager = true;
+    CloudFile();  // blood_cloud.toml written now if missing, so it can be edited before the first head shot
     if (Enabled()) Ready(ctx);
 }
 
@@ -644,7 +984,9 @@ bool Hidden(uint32_t bin) {
 }
 
 void DecalsReset() {
-    for (Splat& s : g_splats) s.used = false;
+    g_last.clear();
+    g_unmatched = 0;
+    for (Piece& s : g_splats) s.used = false;
     g_next = 0;
     Relink();
 }
@@ -682,12 +1024,97 @@ void ScriptEvent(uint32_t object, uint32_t event, uint32_t record) {
     g_hit.kind = ::kernel::R32(record + 0xC);
 }
 
+namespace {
+
+// the soldier's game object while it is a living soldier, else 0
+uint32_t SoldierObject(uint32_t script) {
+    if (!script || int32_t(::kernel::R32(script + kUniqueId)) == -1) return 0;
+    uint32_t object = ::kernel::R32(script + kGameObject);
+    if (!object || ::kernel::R32(object) != kSoldierObjectVtable) return 0;
+    return object;
+}
+
+void Remember(const Hit& h) {
+    auto it = std::find_if(g_last.begin(), g_last.end(), [&](const LastHit& l) { return l.script == h.script; });
+    uint32_t object = SoldierObject(h.script);
+    int32_t health = object ? int32_t(::kernel::R32(object + kHealth)) : 0;
+    if (!object) {  // not a soldier any more
+        if (it != g_last.end()) g_last.erase(it);
+        return;
+    }
+    // at 0 health too: a body never has its kill counted, but a script can leave a living soldier at 0
+    LastHit l;
+    l.script = h.script;
+    l.object = object;
+    l.id = ::kernel::R32(h.script + kUniqueId);
+    l.health = health;
+    l.head = h.part <= 1;  // parts 0 and 1 are the head
+    std::memcpy(l.point, h.point, sizeof l.point);
+    std::memcpy(l.normal, h.normal, sizeof l.normal);
+    std::memcpy(l.dir, h.dir, sizeof l.dir);
+    if (it != g_last.end())
+        *it = l;  // a later hit decides
+    else
+        g_last.push_back(l);
+}
+
+}  // namespace
+
+void Killed() {
+    uint32_t script = ::kernel::R32(kCurrentScript);
+    for (LastHit& l : g_last)
+        if (l.script == script) {
+            l.killed = true;
+            return;
+        }
+    g_unmatched++;
+    HIT_LOG("blood: a kill counted by script %08X, not a soldier hit since", script);
+}
+
+void Frame(X86Context& ctx) {
+    // kills counted by some other script go to soldiers whose health has just reached 0
+    for (LastHit& l : g_last) {
+        if (!g_unmatched) break;
+        if (l.killed || SoldierObject(l.script) != l.object) continue;
+        if (int32_t(::kernel::R32(l.object + kHealth)) <= 0 && l.health > 0) {
+            l.killed = true;
+            g_unmatched--;
+        }
+    }
+    g_unmatched = 0;
+    for (size_t i = 0; i < g_last.size();) {
+        LastHit& l = g_last[i];
+        bool gone = SoldierObject(l.script) != l.object || ::kernel::R32(l.script + kUniqueId) != l.id;
+        int32_t health = gone ? 0 : int32_t(::kernel::R32(l.object + kHealth));
+        if (l.killed) {
+            HIT_LOG("blood: soldier's script %08X killed by its %s hit (health %d -> %d, %d frames on)", l.script,
+                    l.head ? "head" : "body", l.health, health, l.frames);
+            if (l.head && Enabled()) Cloud(ctx, l.point, l.normal, l.dir);
+        } else if (!gone && health > 0 && health != l.health) {
+            HIT_LOG("blood: soldier's script %08X lives (health %d -> %d, %d frames on)", l.script, l.health, health,
+                    l.frames);
+        } else if (!gone && ++l.frames < kKillFrames) {
+            i++;
+            continue;  // the hit not taken yet, or health 0 and no kill counted yet
+        } else {
+            HIT_LOG("blood: soldier's script %08X: no kill counted (health %d -> %d, %d frames on)", l.script, l.health,
+                    health, l.frames);
+        }
+        g_last[i] = g_last.back();
+        g_last.pop_back();
+    }
+}
+
 void HitEnd(X86Context& ctx) {
     if (!g_hit.active) return;
     [[maybe_unused]] const Hit h = g_hit;
     g_hit.active = false;
     HIT_LOG("blood: hit soldier %08X part %u (%s) at %.2f %.2f %.2f, bullet %.2f %.2f %.2f; damage %d", h.soldier, h.part,
          PartName(h.part), h.point[0], h.point[1], h.point[2], h.dir[0], h.dir[1], h.dir[2], h.damage);
+    if (CloudAllHits())
+        Cloud(ctx, h.point, h.normal, h.dir);
+    else
+        Remember(h);
     if (!Ready(ctx)) return;
     [[maybe_unused]] auto t0 = std::chrono::steady_clock::now();
     WallSplat(ctx, h);
