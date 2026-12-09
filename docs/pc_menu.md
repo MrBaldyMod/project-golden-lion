@@ -80,7 +80,7 @@ whole screen).
 | | Widescreen (16:9 or 4:3; [widescreen.md](widescreen.md)) | `widescreen` |
 | | HUD position (Edges or Centre, with 16:9) | `hud_edges` |
 | | Bullet holes (512, 1024, 2048, 4096; left/right arrows; from the next level start or load) | `max_decals` |
-| | Blood (On or Off; [blood.md](blood.md)) | `blood` |
+| | Blood (On or Off, default Off; [blood.md](blood.md)) | `blood` |
 | | Blood splats (128, 256, 512; left/right arrows; from the next level start or load) | `blood_splats` |
 | Sound | Master volume (0 to 100%, steps of 5) | `master_volume` |
 | | Speakers (automatic, stereo, 5.1, mono) | `audio_output` |
