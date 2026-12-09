@@ -16,6 +16,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -271,6 +272,8 @@ struct DirectBox {
 // multiplayer, C4 Play, C13 the pistol's place, C7 records, C10 Gallery; C13 is skipped while it is inactive)
 constexpr int kMainIndex = 0x74;
 constexpr int kMainPistol = 13;
+constexpr int kMainMultiplayer = 1;  // the figurines' index
+constexpr int kMainPistolIndex = 3;  // the pistol's index (next mission)
 const DirectBox kMainBoxes[] = {
     {kMainItem, 0, 0, 0.50f, 159.00f, 97.50f, 257.00f},     // headphones: Options
     {kMainItem, 2, 0, 162, 149, 395, 277},                  // folder: Play
@@ -756,6 +759,49 @@ void Send(X86Context& ctx, uint32_t info, int port, int button) {
     ctx.esp = saved;
 }
 
+// Sounds started by the steps of one move (StepTo). A menu's sounds start through 0x7F780 (one argument: a request
+// record; +0 type, +4 sound); while a step is sent they are held back, and only those of the last step are played, so
+// a hover sounds like the item it lands on and nothing in between. Game thread only.
+constexpr uint32_t kSoundStart = 0x7F780;
+constexpr uint32_t kSoundRecord = 0x40;  // what is kept of a request (the largest seen is 0x2C)
+bool g_hold_sounds = false;
+std::vector<std::array<uint8_t, kSoundRecord>> g_held;
+
+void SendHeld(X86Context& ctx, uint32_t info, int port, int button) {
+    g_held.clear();
+    g_hold_sounds = true;
+    Send(ctx, info, port, button);
+    g_hold_sounds = false;
+}
+
+void PlayHeld(X86Context& ctx) {
+    auto held = std::move(g_held);
+    g_held.clear();
+    for (const auto& record : held) {
+        uint32_t saved = ctx.esp;
+        ctx.esp = (ctx.esp - kSoundRecord - 0x10) & ~0xFu;
+        uint32_t at = ctx.esp;
+        std::memcpy(kernel::HostPtr(at), record.data(), kSoundRecord);
+        ctx.esp -= 0x10;
+        kernel::CallGuest(ctx, kSoundStart, {at});
+        ctx.esp = saved;
+    }
+}
+
+}  // namespace
+
+bool SoundStart(uint32_t record) {
+    if (!g_hold_sounds) return false;
+    if (g_held.size() < 8) {
+        std::array<uint8_t, kSoundRecord> copy{};
+        std::memcpy(copy.data(), kernel::HostPtr(record), kSoundRecord);
+        g_held.push_back(copy);
+    }
+    return true;
+}
+
+namespace {
+
 // ---- the pointer as the game thread sees it ----
 
 struct Track {
@@ -1122,26 +1168,46 @@ int DirectCurrent(const Screen& s, const DirectBox* boxes, size_t count) {
 }
 
 // sends a browse button until the index at addr is target, all in this frame (the handlers run at once); wrap: the
-// index wraps over that many, the shorter way is taken; false when a button stops moving it
-bool StepTo(X86Context& ctx, uint32_t info, int port, uint32_t addr, int32_t target, int less, int more, int wrap) {
+// index wraps over that many, and the way round is the one whose items in between cost least (cost: one per index,
+// null for none), the shorter on a tie; false when a button stops moving it
+bool StepTo(X86Context& ctx, uint32_t info, int port, uint32_t addr, int32_t target, int less, int more, int wrap,
+            const int* cost = nullptr) {
+    int button = -1;
     for (int n = 0; n < 12; n++) {
         int32_t at = int32_t(R32(addr));
         if (at == target) return true;
-        int button;
-        if (wrap > 0) {
-            int ahead = ((target - at) % wrap + wrap) % wrap;
-            button = ahead <= wrap / 2 ? more : less;
-        } else {
+        if (wrap <= 0) {
             button = target > at ? more : less;
+        } else if (button < 0) {  // the way round, chosen once
+            int ahead = ((target - at) % wrap + wrap) % wrap;
+            int forward = 0, back = 0;
+            for (int i = 1; cost && i < ahead; i++) forward += cost[(at + i) % wrap];
+            for (int i = 1; cost && i < wrap - ahead; i++) back += cost[((at - i) % wrap + wrap) % wrap];
+            button = forward < back || (forward == back && ahead <= wrap / 2) ? more : less;
         }
-        Send(ctx, info, port, button);
-        if (int32_t(R32(addr)) == at) return false;
+        SendHeld(ctx, info, port, button);
+        if (int32_t(R32(addr)) == at) {
+            g_held.clear();
+            return false;
+        }
+        if (int32_t(R32(addr)) == target) {
+            PlayHeld(ctx);  // the last step's sounds only
+            return true;
+        }
     }
+    g_held.clear();
     return int32_t(R32(addr)) == target;
 }
 
 bool DirectGo(X86Context& ctx, uint32_t info, int port, const Screen& s, const DirectBox& b) {
-    if (b.kind == kMainItem) return StepTo(ctx, info, port, s.states[0] + kMainIndex, b.a, kLeft, kRight, 6);
+    // the main menu: passing the pistol starts its animation (its sound is held back, the animation is not), so
+    // the way round avoids it while it is live (the game skips it otherwise); the figurines a little less
+    if (b.kind == kMainItem) {
+        int cost[6] = {};
+        cost[kMainMultiplayer] = 1;
+        if (SI(s, kMainPistol, 0) != 0) cost[kMainPistolIndex] = 10;
+        return StepTo(ctx, info, port, s.states[0] + kMainIndex, b.a, kLeft, kRight, 6, cost);
+    }
     int page = b.kind == kSave ? 1 : 0;  // the mission log: the page first (Left and Right both switch it)
     if (SI(s, kLogRoot, 0x74) != page) {
         Send(ctx, info, port, page ? kRight : kLeft);

@@ -29,6 +29,9 @@ int TakeWheel();       // notches, up positive
 // game hooks (src/game/hooks.cpp), game thread
 // after IStudio's input for a frame (0x51690, ecx = the IStudio): the pointer's work on that studio's current screen
 void StudioInput(X86Context& ctx, uint32_t studio);
+// a sound starts (0x7F780, record = its request): true to drop it (held back while the pointer's browse steps run;
+// only the last step's sounds are played)
+bool SoundStart(uint32_t record);
 // the studio's transform callback (0x51C10): action 1 begins a control's drawing (transform = its state + 8), 2 ends it
 void Transform(uint32_t action, uint32_t transform);
 // a font prints a string (0x45AC0, ecx = the font) at x, y in the guest's screen pixels
