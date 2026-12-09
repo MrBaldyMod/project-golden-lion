@@ -32,6 +32,7 @@
 #include "blood.h"
 #include "decals.h"
 #include "fov.h"
+#include "fps_display.h"
 #include "widescreen.h"
 #include "kbm.h"
 #include "kernel/kernel.h"
@@ -297,6 +298,8 @@ void SaveAll() {
         {"", "display_mode", modes[uint32_t(s.display_mode) % 3]},
         {"", "fps_cap", std::to_string(s.fps_cap)},
         {"", "vsync", s.vsync ? "true" : "false"},
+        {"", "show_fps", fpsdisplay::g_enabled ? "true" : "false"},
+        {"", "fps_top_right", fpsdisplay::g_top_right ? "true" : "false"},
         {"", "tv_safe_area", g_tv_safe_area ? "true" : "false"},
         {"", "fov", std::to_string(fov::Degrees())},
         {"", "widescreen", widescreen::g_enabled ? "true" : "false"},
@@ -324,6 +327,7 @@ struct Row {
     std::function<float()> fill;             // a slider's position, 0..1; null for none
     std::function<void(int)> change;         // left (-1) or right (+1); null for none
     std::function<void()> activate;          // Enter; null: Enter acts as right
+    float indent = 0;                        // the label's indent in shell units: a row that belongs to the one above
 };
 
 const char* kTabs[] = {"Display", "Sound", "Controls", "Keybinds"};
@@ -415,6 +419,21 @@ std::vector<Row> Rows(int tab) {
                                 }
                             },
                             nullptr});
+            rows.push_back({"FPS counter",
+                            "Shows the frames a second and the time each frame takes, in a corner of the screen.",
+                            [] { return std::string(fpsdisplay::g_enabled ? "On" : "Off"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(fpsdisplay::g_enabled).store(!fpsdisplay::g_enabled);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Metrics location", "The corner the FPS counter shows in.",
+                            [] { return std::string(fpsdisplay::g_top_right ? "Top right" : "Top left"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(fpsdisplay::g_top_right).store(!fpsdisplay::g_top_right);
+                                g_changed = true;
+                            },
+                            nullptr, 14});
             rows.push_back({"TV safe area",
                             "On, menus and the HUD keep the console's 2.5% border for TVs. Off, they fill the "
                             "screen.",
@@ -862,7 +881,7 @@ void DrawPage(ImDrawList* dl, const Frame& f) {
         float cy = y + (rh - 3 * u) / 2, size = 17 * u;
         g_hits.push_back({{p0.x + pad - 8 * u, y}, {p1.x - pad + 8 * u, y + rh - 3 * u}, kHitRow, i});
         ImVec2 ls = TextSize(size, r.label.c_str());
-        Text(dl, size, {p0.x + pad + 4 * u, cy - ls.y / 2}, focus ? kWhite : Rgba(206, 200, 186), r.label.c_str());
+        Text(dl, size, {p0.x + pad + (4 + r.indent) * u, cy - ls.y / 2}, focus ? kWhite : Rgba(206, 200, 186), r.label.c_str());
         std::string v = r.value ? r.value() : std::string();
         ImVec2 vs = TextSize(size, v.c_str());
         float right = vx - (r.change ? 16 * u : 0);

@@ -2,6 +2,7 @@
 #include "blood.h"
 #include "decals.h"
 #include "fov.h"
+#include "fps_display.h"
 #include "widescreen.h"
 #include "kbm.h"
 #include "menu_mouse.h"
@@ -27,9 +28,10 @@ void Pad(int port, input::Pad& pad) {
 #endif
     kbm::Pad(port, pad);
 }
-// ImGui drawing each frame: the PC options entry and page, the dev overlay (dev build only), the menu pointer, then
+// ImGui drawing each frame: the FPS counter, the PC options entry and page, the dev overlay (dev build only), the menu pointer, then
 // the quick save message
 void Ui(double fps) {
+    fpsdisplay::Ui(fps);
     pcmenu::Ui();
 #if MOHF_DEV
     dev::Ui(fps);
@@ -52,6 +54,8 @@ const app::GameInfo app::kGame = {
     .options = {{"tv_safe_area", &pcmenu::g_tv_safe_area, nullptr},  // game settings kept in the settings file
                 {"master_volume", nullptr, &pcmenu::g_volume},
                 {"fov", nullptr, &fov::g_fov},
+                {"show_fps", &fpsdisplay::g_enabled, nullptr},
+                {"fps_top_right", &fpsdisplay::g_top_right, nullptr},
                 {"widescreen", &widescreen::g_enabled, nullptr},
                 {"hud_edges", &widescreen::g_hud_edges, nullptr},
                 {"max_decals", nullptr, &decals::g_max},
