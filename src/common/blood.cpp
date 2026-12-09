@@ -1016,7 +1016,7 @@ bool Ready(X86Context& ctx) {
 
 }  // namespace
 
-bool g_enabled = true;
+bool g_enabled = false;
 uint32_t g_splats_kept = kSplatsDefault;
 uint32_t g_size_min = kSizeMinDefault, g_size_max = kSizeMaxDefault;
 
