@@ -39,6 +39,7 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 ### General
 - **PC Options menu** - A PC Options box on the in-game Options screen opens a page of display, sound, mouse and keybind settings. Changes apply at once, without a restart, and are saved to `settings.toml`.
 - **Esc goes back in menus** - Esc acts as Back in the menus and pauses in play. On the main menu, Esc or Backspace asks to quit the game.
+- **Skip intro movies** - Set `skip_intros = true` in `settings.toml` to go straight to the main menu at launch, without the EA logo, title and intro movies.
 
 ## Coming Soon
 

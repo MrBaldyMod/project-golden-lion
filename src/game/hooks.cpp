@@ -12,6 +12,7 @@
 #include "common/widescreen.h"
 #include "common/kbm.h"
 #include "common/menu_mouse.h"
+#include "common/movies.h"
 #include "common/pc_menu.h"
 #include "xdk/hle.h"
 
@@ -497,4 +498,13 @@ X86_FUNC(sub_00044DB0) {
     decals::Resize();  // a changed max_decals (PC Options) from this level on
     decals::DrawEarly();
     blood::DecalsReset();
+}
+
+// the movie player (thiscall on 0x156268; path, flag): skip_intros skips the boot movies (src/common/movies.h)
+X86_EXTERN_FUNC(__imp__sub_000A7550);
+X86_FUNC(sub_000A7550) {
+    uint32_t path;
+    std::memcpy(&path, base + ctx.esp + 4, 4);
+    movies::Opening(base, path);
+    __imp__sub_000A7550(ctx, base);
 }
