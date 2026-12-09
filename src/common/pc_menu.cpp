@@ -1276,4 +1276,6 @@ void SafeAreaComputed(uint32_t screen) {
     WriteSafeArea(screen);
 }
 
+ImFont* Font() { return g_font ? g_font : ImGui::GetFont(); }
+
 }  // namespace pcmenu

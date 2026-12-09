@@ -26,6 +26,7 @@
 
 #include "app/app.h"
 #include "core/log.h"
+#include "core/snapshot.h"
 #include "cpu/x86_context.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
@@ -357,6 +358,16 @@ void Cloud(X86Context& ctx, const float point[3], const float normal[3], const f
         made++;
     }
     DEV_LOG("blood cloud: %d of %d systems at %.2f %.2f %.2f", made, p.systems, at.x, at.y, at.z);
+}
+
+void SaveCloudState(snapshot::Writer& w) {
+    w.Pod(g_record);
+    w.Pod(g_matrix);
+}
+
+void RestoreCloudState(snapshot::Reader& r) {
+    r.Pod(g_record);
+    r.Pod(g_matrix);
 }
 
 }  // namespace blood

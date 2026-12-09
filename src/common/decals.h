@@ -2,6 +2,10 @@
 #include <cstdint>
 
 struct X86Context;
+namespace snapshot {
+class Writer;
+class Reader;
+}  // namespace snapshot
 
 // Bullet decals (docs/blood.md, M11). The game draws each decal with its own DrawVerticesUP every frame; the bin's draw
 // (0x45260) is replaced by one draw per bin.
@@ -29,5 +33,9 @@ uint32_t NextSlot(X86Context& ctx, uint32_t manager);
 // see-through surfaces (its own priority 5): a fading body is blended but writes depth, so decals drawn after it were
 // hidden behind it. After the manager's Init and each Reset; nothing happens if it's already there.
 void DrawEarly();
+
+// quick save (src/common/quick_save.cpp): the host state that goes with guest memory, taken with it and put back after it
+void SaveState(snapshot::Writer& w);
+void RestoreState(snapshot::Reader& r);
 
 }  // namespace decals

@@ -44,8 +44,9 @@ enum AnalogIndex : int { kA, kB, kX, kY, kBlack, kWhite, kLeftTrigger, kRightTri
 struct Target {
     // buttons bit, analog[] index, the left stick's direction, a scope zoom step (+1 in, -1 out; mouse_look.cpp
     // takes these, the controller has none), a weapon category (1 primary, 2 pistol, 3 special, 4 grenade;
-    // src/game/hooks.cpp takes these) or walk (the movement keys move the stick only part of the way)
-    enum Kind { Button, Analog, StickX, StickY, Zoom, Weapon, Walk } kind;
+    // src/game/hooks.cpp takes these), walk (the movement keys move the stick only part of the way) or a hotkey of
+    // ours (Hotkey, quick_save.cpp; the controller has none)
+    enum Kind { Button, Analog, StickX, StickY, Zoom, Weapon, Walk, Hotkey } kind;
     int value;
 };
 // keys: virtual-key codes, and these for the wheel
@@ -72,6 +73,8 @@ std::vector<Action> g_actions = {
     {"dpad_up", {Target::Button, kDpadUp}},    {"dpad_down", {Target::Button, kDpadDown}},
     {"dpad_left", {Target::Button, kDpadLeft}}, {"dpad_right", {Target::Button, kDpadRight}},
     {"menu_accept", {Target::Analog, kA}},     {"menu_back", {Target::Analog, kB}},
+    {"quick_save", {Target::Hotkey, int(Hotkey::QuickSave)}},
+    {"quick_load", {Target::Hotkey, int(Hotkey::QuickLoad)}},
 };
 float g_sensitivity = 1.0f;
 float g_zoom_sensitivity = 0.5f;
@@ -455,6 +458,7 @@ void KeyboardPad(int port, input::Pad& pad) {
             case Target::Zoom: break;  // TakeZoomSteps
             case Target::Weapon: break;  // TakeWeaponCategory
             case Target::Walk: walk = true; break;
+            case Target::Hotkey: break;  // HotkeyDown
         }
     }
     keys_guard.unlock();
@@ -527,6 +531,16 @@ int TakeZoomSteps() {
     }
     was_down = std::move(down);
     return live ? steps : 0;
+}
+
+bool HotkeyDown(Hotkey which) {
+    if (!Focused()) return false;
+    std::lock_guard guard(g_keys_lock);
+    for (const Action& a : g_actions)
+        if (a.target.kind == Target::Hotkey && a.target.value == int(which) &&
+            std::any_of(a.keys.begin(), a.keys.end(), Down))
+            return true;
+    return false;
 }
 
 int TakeWeaponCategory() {

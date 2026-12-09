@@ -39,6 +39,7 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 ### General
 - **PC Options menu** - A PC Options box on the in-game Options screen opens a page of display, sound, mouse and keybind settings. Changes apply at once, without a restart, and are saved to `settings.toml`.
 - **Esc goes back in menus** - Esc acts as Back in the menus and pauses in play. On the main menu, Esc or Backspace asks to quit the game.
+- **Quick save and load** - In a mission, F5 saves and F9 loads (rebindable in PC Options > Keybinds). Everything comes back as it was: your position, health and ammo, the enemies, doors, broken glass and pickups. One slot, kept in `quicksave\MOHF.qsv` beside the exe, so it still loads after a restart: start any mission and press F9. A new version of the exe can't load an older one's quick save.
 - **Skip intro movies** - Set `skip_intros = true` in `settings.toml` to go straight to the main menu at launch, without the EA logo, title and intro movies.
 
 ## Coming Soon

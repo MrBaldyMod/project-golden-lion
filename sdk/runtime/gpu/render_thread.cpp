@@ -31,6 +31,7 @@
 #include "gpu/backend.h"
 #include "gpu/simple_dirty.h"
 #include "kernel/kernel.h"
+#include "core/snapshot.h"
 #include "kernel/memory.h"
 
 namespace gpu {
@@ -105,6 +106,8 @@ public:
     Threaded(std::unique_ptr<Backend> inner, bool live, app::Renderer renderer)
         : inner_(std::move(inner)), live_(live), renderer_(renderer), ranges_(StateRanges()) {
         ring_ = mem::AllocSystem(kHeaderRing, 64);
+        // the copies are the host's: a quick load leaves them as the header cache knows them
+        if (ring_) mem::KeepOnRestore(ring_, kHeaderRing);
         cur_ = NewBatch();
         std::thread([this] { Run(); }).detach();
     }

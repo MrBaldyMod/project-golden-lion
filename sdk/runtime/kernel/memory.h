@@ -1,5 +1,7 @@
 #pragma once
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace mem {
 
@@ -25,6 +27,10 @@ uint8_t* Base();
 bool Commit(uint32_t va, uint32_t size);
 void Decommit(uint32_t va, uint32_t size);
 bool IsCommitted(uint32_t va);
+// every page of [va, va + size) is readable guest memory; a header the title freed can point anywhere
+bool IsCommittedRange(uint32_t va, uint32_t size);
+// every committed guest range, the physical memory first (crash dumps take them)
+std::vector<std::pair<uint32_t, uint32_t>> CommittedRanges();
 
 // user virtual space, NTSTATUS results
 uint32_t AllocateVirtual(uint32_t& base, uint32_t& size, uint32_t type, uint32_t protect);
@@ -38,6 +44,13 @@ void ReserveImage(uint32_t base, uint32_t size);
 uint32_t AllocContiguous(uint32_t size, uint32_t lowest, uint32_t highest, uint32_t align);
 void FreeContiguous(uint32_t va);
 uint32_t AllocationSize(uint32_t va);  // any allocator, 0 if unknown
+
+// a guest thread's blocks (KPCR, ETHREAD) at a fixed place by its index, the top of system memory, so other system
+// allocations never move them: a quick save loads only where every thread's blocks are where they were. 0 past the end.
+constexpr uint32_t kThreadBlockSize = 0x800;
+constexpr uint32_t kThreadBlocksSize = 0x100000;
+constexpr uint32_t kThreadBlocks = kSystemBase + kSystemSize - kThreadBlocksSize;
+uint32_t AllocThreadBlocks(uint32_t index);
 
 uint32_t AllocSystem(uint32_t size, uint32_t align = 16);
 void FreeSystem(uint32_t va);

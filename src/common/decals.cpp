@@ -21,6 +21,7 @@
 #include <cstring>
 
 #include "core/log.h"
+#include "core/snapshot.h"
 #include "cpu/x86_context.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
@@ -143,6 +144,20 @@ void InitArray() {
 }
 
 uint32_t Slots() { return g_slots; }
+
+void SaveState(snapshot::Writer& w) {
+    w.Pod(g_buffer);
+    w.Pod(g_capacity);
+    w.Pod(g_array);
+    w.Pod(g_slots);
+}
+
+void RestoreState(snapshot::Reader& r) {
+    r.Pod(g_buffer);
+    r.Pod(g_capacity);
+    r.Pod(g_array);
+    r.Pod(g_slots);
+}
 
 void Resize() {
     if (!g_array || g_array == 0x19AAC0 || Wanted() == g_slots) return;

@@ -47,6 +47,7 @@
 
 #include "app/app.h"
 #include "core/log.h"
+#include "core/snapshot.h"
 #include "cpu/x86_context.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
@@ -1167,6 +1168,51 @@ void HitEnd(X86Context& ctx) {
     WallSplat(ctx, h);
     GroundSplat(ctx, h);
     HIT_LOG("blood:   %.2f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+
+void SaveState(snapshot::Writer& w) {
+    w.Pod(g_hit);
+    w.Vec(g_last);
+    w.Pod(g_unmatched);
+    w.Pod(g_scratch);
+    w.Vec(g_textures);
+    w.Vec(g_kinds);
+    w.Vec(g_bins);
+    w.Pod(g_splats);
+    w.Pod(g_ring);
+    w.Pod(g_kept);
+    w.Pod(g_pool);
+    w.Pod(g_splat_id);
+    w.Vec(std::vector<Live>(g_live.begin(), g_live.end()));
+    w.Pod(g_manager);
+    w.Pod(g_next);
+    w.Pod(g_loaded);
+    SaveCloudState(w);
+}
+
+void RestoreState(snapshot::Reader& r) {
+    r.Pod(g_hit);
+    r.Vec(g_last);
+    r.Pod(g_unmatched);
+    r.Pod(g_scratch);
+    r.Vec(g_textures);
+    r.Vec(g_kinds);
+    r.Vec(g_bins);
+    r.Pod(g_splats);
+    r.Pod(g_ring);
+    r.Pod(g_kept);
+    r.Pod(g_pool);
+    r.Pod(g_splat_id);
+    std::vector<Live> live;
+    r.Vec(live);
+    g_live.assign(live.begin(), live.end());
+    r.Pod(g_manager);
+    r.Pod(g_next);
+    r.Pod(g_loaded);
+    RestoreCloudState(r);
+    // the committed regions changed with the memory put back
+    for (Region& g : g_regions) g = {};
+    g_region_next = 0;
 }
 
 }  // namespace blood
