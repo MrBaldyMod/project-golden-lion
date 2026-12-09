@@ -20,6 +20,7 @@
 
 #include "app/app.h"
 #include "core/diag.h"
+#include "core/snapshot.h"
 #include "gpu/backend.h"
 #include "gpu/shaders.h"
 #include "gpu/simple_dirty.h"
@@ -334,14 +335,18 @@ void SetFrameBuffers(const char* caller, uint32_t pp) {
 constexpr bool kVBlank = XDK_CDevice_VBlankCount != xdk::kUnknown && XDK_CDevice_VBlankEvent != xdk::kUnknown &&
                          XDK_CDevice_VBlankCallback != xdk::kUnknown;
 
+uint32_t g_vblank_info = 0;  // the callback's argument (guest memory, a quick save keeps its place)
+
 // what the library's vertical blank interrupt leaves for the title: count, event, callback
 void VerticalBlank(X86Context& ctx) {
     using clock = std::chrono::steady_clock;
-    uint32_t info = mem::AllocSystem(12), shown = 0;
+    uint32_t shown = 0;
     auto next = clock::now();
     for (;;) {
         next = std::max(next + std::chrono::microseconds(16667), clock::now());
         std::this_thread::sleep_until(next);
+        GuestScope guest;  // held while the world is stopped (core/snapshot.h)
+        uint32_t info = g_vblank_info;
         uint32_t count = Dev(XDK_CDevice_VBlankCount) + 1, swaps = Dev(kDevSwapCount);
         SetDev(XDK_CDevice_VBlankCount, count);
         ObjectRef event = FromPointer(kDevice + XDK_CDevice_VBlankEvent);
@@ -403,7 +408,10 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
         SetDev(XDK_CDevice_VBlankEvent, 0x00040000);
         SetDev(XDK_CDevice_VBlankEvent + 4, 1);
         static bool started = false;
-        if (!started) StartHostThread("vertical blank", VerticalBlank);
+        if (!started) {
+            g_vblank_info = mem::AllocSystem(12);
+            StartHostThread("vertical blank", VerticalBlank);
+        }
         started = true;
     }
     ApplyDefaultStates(ctx);
@@ -1563,4 +1571,259 @@ HLE_STDCALL(D3DDevice_End, 0) {
     EndPrimitive();
     SetDev(XDK_CDevice_Flags, Dev(XDK_CDevice_Flags) & ~0x1800u);
     return 0;
+}
+
+// quick save (core/snapshot.h): the device's host state. Shaders are kept by pointer in the run that saved, and written
+// out whole for a file; a load hands the renderer the whole state again.
+
+namespace {
+
+constexpr uint32_t kStateLayout = uint32_t(sizeof(gpu::State) ^ sizeof(gpu::VertexShader) << 12 ^ sizeof(gpu::PixelShader) << 20);
+
+using VsRef = std::shared_ptr<gpu::VertexShader>;
+using PsRef = std::shared_ptr<gpu::PixelShader>;
+
+// State's plain fields (its arrays are plain too), the same list writing and reading; the shaders go apart
+template <typename IO>
+void StateFields(IO& io, gpu::State& s) {
+    io.Pod(s.simple);
+    io.Pod(s.rs);
+    io.Pod(s.tss);
+    io.Pod(s.textures);
+    io.Pod(s.palettes);
+    io.Pod(s.streams);
+    io.Pod(s.index_buffer);
+    io.Pod(s.index_data);
+    io.Pod(s.base_vertex);
+    io.Pod(s.vs_handle);
+    io.Pod(s.vsc);
+    io.Pod(s.psc);
+    io.Pod(s.viewport);
+    io.Pod(s.rt);
+    io.Pod(s.zs);
+    io.Pod(s.scissor_count);
+    io.Pod(s.scissors);
+    io.Pod(s.transforms);
+    io.Pod(s.material);
+    io.Pod(s.lights);
+    io.Pod(s.light_enable);
+    io.Pod(s.ss_offset_x);
+    io.Pod(s.ss_offset_y);
+    io.Pod(s.zscale);
+}
+
+struct VsConstant {
+    uint32_t reg;
+    std::array<float, 4> v;
+};
+
+void WriteShader(snapshot::Writer& w, const gpu::VertexShader& vs) {
+    w.Pod(vs.handle);
+    w.Vec(vs.decl);
+    w.Vec(vs.program);
+    w.Pod(vs.program_type);
+    w.Pod(vs.hash);
+    w.Pod(vs.inputs);
+    w.Pod(vs.stream_stride);
+    std::vector<VsConstant> c;
+    for (auto& [reg, v] : vs.constants) c.push_back({reg, v});
+    w.Vec(c);
+}
+
+VsRef ReadShader(snapshot::Reader& r) {
+    auto vs = std::make_shared<gpu::VertexShader>();
+    r.Pod(vs->handle);
+    r.Vec(vs->decl);
+    r.Vec(vs->program);
+    r.Pod(vs->program_type);
+    r.Pod(vs->hash);
+    r.Pod(vs->inputs);
+    r.Pod(vs->stream_stride);
+    std::vector<VsConstant> c;
+    r.Vec(c);
+    for (const VsConstant& k : c) vs->constants.push_back({k.reg, k.v});
+    return vs;
+}
+
+// shared objects written once each, by their place in a list (0 for none)
+template <typename T>
+struct Pool {
+    std::vector<std::shared_ptr<T>> list;
+    std::unordered_map<const T*, uint32_t> index;
+    uint32_t Add(const std::shared_ptr<T>& p) {
+        if (!p) return 0;
+        auto [it, fresh] = index.emplace(p.get(), uint32_t(list.size() + 1));
+        if (fresh) list.push_back(p);
+        return it->second;
+    }
+};
+
+struct SavedDevice : snapshot::Part {
+    gpu::State state;
+    std::unordered_map<uint32_t, VsRef> vs;
+    std::unordered_map<uint32_t, PsRef> ps;
+    std::array<uint32_t, 3> buffers{};
+    uint32_t buffer_count = 0, depth = 0, scratch_push = 0, scratch_size = 0, walk = 0;
+    bool own_constants = false;
+    std::array<uint32_t, kProgramSlots * kInstructionDwords> program_memory{};
+    std::map<uint64_t, VsRef> selected;
+    uint32_t push_begin = 0, im_prim = 0, im_mask = 0, constant_register = 0, constant_component = 0;
+    // the host's own guest memory the device made as it went: put back where the save's allocators have it
+    uint32_t vblank_info = 0, up_ring = 0, up_pos = 0, up_header = 0;
+
+    void Restore(const snapshot::RestoreInfo&) override {
+        std::lock_guard<std::recursive_mutex> lock(g_lock);
+        g_state = state;
+        gpu::MarkAllSimple();  // the renderer is sent every simple state again
+        g_vs = vs;
+        g_ps = ps;
+        g_buffers = buffers;
+        g_buffer_count = buffer_count;
+        g_depth = depth;
+        g_scratch_push = scratch_push;
+        g_scratch_size = scratch_size;
+        g_walk = walk;
+        g_own_constants = own_constants;
+        g_program_memory = program_memory;
+        g_selected = selected;
+        g_push_begin = push_begin;
+        g_im_prim = im_prim;
+        g_im_mask = im_mask;
+        g_im_vertices.clear();
+        g_constant_register = constant_register;
+        g_constant_component = constant_component;
+        if (vblank_info) g_vblank_info = vblank_info;
+        g_up_ring = up_ring;
+        g_up_pos = up_pos;
+        g_up_header = up_header;
+        g_up_fence[0] = g_up_fence[1] = 0;  // drained: nothing reads the ring
+        // textures and surfaces are compared with the bytes put back, whatever their locks said
+        gpu::MarkAllDirty();
+    }
+
+    void Write(snapshot::Writer& w) const override {
+        w.Pod(kStateLayout);
+        Pool<gpu::VertexShader> vss;
+        Pool<gpu::PixelShader> pss;
+        uint32_t state_vs = vss.Add(state.vs), state_ps = pss.Add(state.ps);
+        std::vector<std::array<uint32_t, 2>> vs_by_handle, ps_by_handle;
+        for (auto& [h, p] : vs) vs_by_handle.push_back({h, vss.Add(p)});
+        for (auto& [h, p] : ps) ps_by_handle.push_back({h, pss.Add(p)});
+        std::vector<std::pair<uint64_t, uint32_t>> sel;
+        for (auto& [k, p] : selected) sel.push_back({k, vss.Add(p)});
+        w.Pod(uint64_t(vss.list.size()));
+        for (const VsRef& p : vss.list) WriteShader(w, *p);
+        w.Pod(uint64_t(pss.list.size()));
+        for (const PsRef& p : pss.list) w.Pod(*p);
+        w.Vec(vs_by_handle);
+        w.Vec(ps_by_handle);
+        w.Pod(uint64_t(sel.size()));
+        for (auto& [k, i] : sel) {
+            w.Pod(k);
+            w.Pod(i);
+        }
+        StateFields(w, const_cast<gpu::State&>(state));
+        w.Pod(state_vs);
+        w.Pod(state_ps);
+        w.Pod(buffers);
+        w.Pod(buffer_count);
+        w.Pod(depth);
+        w.Pod(scratch_push);
+        w.Pod(scratch_size);
+        w.Pod(walk);
+        w.Pod(uint8_t(own_constants));
+        w.Pod(program_memory);
+        w.Pod(push_begin);
+        w.Pod(im_prim);
+        w.Pod(im_mask);
+        w.Pod(constant_register);
+        w.Pod(constant_component);
+        w.Pod(vblank_info);
+        w.Pod(up_ring);
+        w.Pod(up_pos);
+        w.Pod(up_header);
+    }
+};
+
+}  // namespace
+
+void d3d::Drain() {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    if (g_backend) g_backend->Flush();
+}
+
+snapshot::PartRef d3d::ReadDevice(snapshot::Reader& r) {
+    auto s = std::make_unique<SavedDevice>();
+    r.Expect(kStateLayout);
+    std::vector<VsRef> vss;
+    std::vector<PsRef> pss;
+    uint64_t n = r.Pod<uint64_t>();
+    for (uint64_t i = 0; i < n && r.ok && i < 65536; i++) vss.push_back(ReadShader(r));
+    n = r.Pod<uint64_t>();
+    for (uint64_t i = 0; i < n && r.ok && i < 65536; i++) {
+        auto p = std::make_shared<gpu::PixelShader>();
+        r.Pod(*p);
+        pss.push_back(p);
+    }
+    auto vs_at = [&](uint32_t i) { return i && i <= vss.size() ? vss[i - 1] : nullptr; };
+    auto ps_at = [&](uint32_t i) { return i && i <= pss.size() ? pss[i - 1] : nullptr; };
+    std::vector<std::array<uint32_t, 2>> vs_by_handle, ps_by_handle;
+    r.Vec(vs_by_handle);
+    r.Vec(ps_by_handle);
+    for (auto& [h, i] : vs_by_handle) s->vs[h] = vs_at(i);
+    for (auto& [h, i] : ps_by_handle) s->ps[h] = ps_at(i);
+    n = r.Pod<uint64_t>();
+    for (uint64_t i = 0; i < n && r.ok; i++) {
+        uint64_t k = r.Pod<uint64_t>();
+        s->selected[k] = vs_at(r.Pod<uint32_t>());
+    }
+    StateFields(r, s->state);
+    s->state.vs = vs_at(r.Pod<uint32_t>());
+    s->state.ps = ps_at(r.Pod<uint32_t>());
+    r.Pod(s->buffers);
+    r.Pod(s->buffer_count);
+    r.Pod(s->depth);
+    r.Pod(s->scratch_push);
+    r.Pod(s->scratch_size);
+    r.Pod(s->walk);
+    s->own_constants = r.Pod<uint8_t>() != 0;
+    r.Pod(s->program_memory);
+    r.Pod(s->push_begin);
+    r.Pod(s->im_prim);
+    r.Pod(s->im_mask);
+    r.Pod(s->constant_register);
+    r.Pod(s->constant_component);
+    r.Pod(s->vblank_info);
+    r.Pod(s->up_ring);
+    r.Pod(s->up_pos);
+    r.Pod(s->up_header);
+    if (!r.ok) return nullptr;
+    return s;
+}
+
+snapshot::PartRef d3d::SaveDevice() {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    auto s = std::make_unique<SavedDevice>();
+    s->state = g_state;
+    s->vs = g_vs;
+    s->ps = g_ps;
+    s->buffers = g_buffers;
+    s->buffer_count = g_buffer_count;
+    s->depth = g_depth;
+    s->scratch_push = g_scratch_push;
+    s->scratch_size = g_scratch_size;
+    s->walk = g_walk;
+    s->own_constants = g_own_constants;
+    s->program_memory = g_program_memory;
+    s->selected = g_selected;
+    s->push_begin = g_push_begin;
+    s->im_prim = g_im_prim;
+    s->im_mask = g_im_mask;
+    s->constant_register = g_constant_register;
+    s->constant_component = g_constant_component;
+    s->vblank_info = g_vblank_info;
+    s->up_ring = g_up_ring;
+    s->up_pos = g_up_pos;
+    s->up_header = g_up_header;
+    return s;
 }

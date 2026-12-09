@@ -25,6 +25,9 @@ int TakeZoomSteps();
 // the weapon category whose key went down since the last call (1 primary, 2 pistol, 3 special, 4 grenade), 0 for
 // none, for the player script hook each frame (src/game/hooks.cpp); nothing after a pause or a menu
 int TakeWeaponCategory();
+// our own keys, which press nothing on the controller ([controls] quick_save, quick_load)
+enum class Hotkey { QuickSave = 1, QuickLoad = 2 };
+bool HotkeyDown(Hotkey which);  // one of its keys is down and the window has focus, any thread
 float Sensitivity();  // look speed multiplier, [mouse] sensitivity
 // [mouse] zoom_sensitivity: the mouse while aiming, 0 slowed as much as the game slows a stick, 1 not slowed;
 // a scope also follows its zoom (mouse_look.cpp)

@@ -2,6 +2,10 @@
 #include <cstdint>
 
 struct X86Context;
+namespace snapshot {
+class Writer;
+class Reader;
+}  // namespace snapshot
 
 // Blood (docs/blood.md, M11): splats on the walls behind soldiers hit by bullets, drawn as a decal bin of our own with
 // textures from resources\blood\wall\.
@@ -68,5 +72,12 @@ void CloudFile();
 bool CloudAllHits();
 // the cloud at a hit: the contact point and the body's outward normal, the bullet's direction
 void Cloud(X86Context& ctx, const float point[3], const float normal[3], const float dir[3]);
+
+// quick save (src/common/quick_save.cpp): the splats', hits' and cloud's host state that goes with guest memory, taken
+// with it and put back after it (game thread, the world stopped)
+void SaveState(snapshot::Writer& w);
+void RestoreState(snapshot::Reader& r);
+void SaveCloudState(snapshot::Writer& w);  // blood_cloud.cpp, from SaveState
+void RestoreCloudState(snapshot::Reader& r);
 
 }  // namespace blood

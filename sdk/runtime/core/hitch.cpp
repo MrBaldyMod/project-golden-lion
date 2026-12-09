@@ -121,7 +121,7 @@ void SampleStacks(int64_t now) {
         if (!ctx) continue;
         uint32_t esp = ctx->esp;
         char text[112];
-        int len = std::snprintf(text, sizeof text, "%sesp %08X:", t->waiting ? "[wait] " : "", esp);
+        int len = std::snprintf(text, sizeof text, "%sesp %08X:", t->in_wait ? "[wait] " : "", esp);
         for (uint32_t i = 0; i < 256 && len + 10 < int(sizeof text); i++) {
             uint32_t a = esp + i * 4;
             if (!mem::IsCommitted(a)) break;

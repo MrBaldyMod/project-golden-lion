@@ -507,10 +507,19 @@ void MarkDirty(uint32_t res) {
     g_dirty[data] = ++g_epoch;
 }
 
+namespace {
+uint64_t g_all_dirty = 0;  // an epoch every resource has at least, from MarkAllDirty
+}
+
+void MarkAllDirty() {
+    std::lock_guard<std::mutex> lock(g_dirty_lock);
+    g_all_dirty = ++g_epoch;
+}
+
 uint64_t DirtyEpoch(uint32_t data) {
     std::lock_guard<std::mutex> lock(g_dirty_lock);
     auto it = g_dirty.find(data);
-    return it == g_dirty.end() ? 0 : it->second;
+    return std::max(it == g_dirty.end() ? 0 : it->second, g_all_dirty);
 }
 
 bool CopySurfaceMemory(const Surface& src, const Surface& dst, uint32_t count, uint32_t rects, uint32_t points) {

@@ -7,6 +7,7 @@
 #include "menu_mouse.h"
 #include "movies.h"
 #include "pc_menu.h"
+#include "quick_save.h"
 #if MOHF_DEV
 #include "dev/dev.h"  // local dev tools, only in the dev build (src/dev/ is git-ignored)
 #endif
@@ -26,13 +27,15 @@ void Pad(int port, input::Pad& pad) {
 #endif
     kbm::Pad(port, pad);
 }
-// ImGui drawing each frame: the PC options entry and page, the dev overlay (dev build only), then the menu pointer
+// ImGui drawing each frame: the PC options entry and page, the dev overlay (dev build only), the menu pointer, then
+// the quick save message
 void Ui(double fps) {
     pcmenu::Ui();
 #if MOHF_DEV
     dev::Ui(fps);
 #endif
     menumouse::Ui();
+    quicksave::Ui();
 }
 }  // namespace
 

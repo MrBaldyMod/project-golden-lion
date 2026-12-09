@@ -14,6 +14,7 @@
 #include "common/menu_mouse.h"
 #include "common/movies.h"
 #include "common/pc_menu.h"
+#include "common/quick_save.h"
 #include "xdk/hle.h"
 
 // the screen's title-safe rectangle (ecx = the screen object): the game keeps a 2.5% border for TVs, which shrinks
@@ -103,9 +104,12 @@ X86_FUNC(sub_000A96C0) {
     ::kernel::Return(ctx, n, 0);
 }
 
-// the gameplay frame (the decomp's GameLoop): above 60 FPS its delta is the frame's real time, not whole ticks
+// the gameplay frame (the decomp's GameLoop), called once a frame from the boot function's level loop (0xA9103), paused
+// too: its entry is where a quick save is taken and put back (src/common/quick_save.h), the host's call chain being the
+// same there every frame. Above 60 FPS its delta is the frame's real time, not whole ticks
 X86_EXTERN_FUNC(__imp__sub_000A8230);
 X86_FUNC(sub_000A8230) {
+    quicksave::Frame(ctx, reinterpret_cast<const void*>(&sub_000A8230));
     framerate::GameFrame(base);
     __imp__sub_000A8230(ctx, base);
     uint32_t eax = ctx.eax;

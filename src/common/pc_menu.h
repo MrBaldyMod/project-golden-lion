@@ -3,6 +3,8 @@
 
 #include "core/input.h"
 
+struct ImFont;
+
 // PC options: an extra box on the front end's Options screen (the blank radio above the Controller box), and OPTIONS on
 // the pause page (menu_mouse.cpp draws it), that open a page of PC settings drawn over the game with ImGui. See
 // docs/pc_menu.md.
@@ -30,5 +32,8 @@ void SelectBox(bool on);  // game thread: on while the Controller box is highlig
 void OpenPage();          // game thread: Enter on the PC box
 void OpenPagePaused();    // game thread: OPTIONS on the pause page selected
 void AskQuit();           // game thread: Back on the main menu
+
+// render thread: the page's font (a system font, ImGui's own if none), for other overlays
+ImFont* Font();
 
 }  // namespace pcmenu

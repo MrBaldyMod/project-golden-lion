@@ -75,6 +75,9 @@ dpad_left = ["Left"]
 dpad_right = ["Right"]
 menu_accept = ["Enter"]        # A
 menu_back = ["Backspace"]      # B
+# quick save and load in a mission (not on the pause screen): one slot, kept in quicksave\MOHF.qsv beside the game
+quick_save = ["F5"]
+quick_load = ["F9"]
 
 [mouse]
 sensitivity = 1.0              # look speed; the game's own invert look option applies
