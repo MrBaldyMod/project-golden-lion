@@ -1,4 +1,4 @@
-# project-golden-lion
+<h1 align="center">Project Golden Lion</h1>
 Unofficial native PC port of Medal of Honor: Frontline for the OG Xbox, using XBERecomp. Work in progress.
 
 This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool.
