@@ -5,6 +5,7 @@
 #include "widescreen.h"
 #include "kbm.h"
 #include "menu_mouse.h"
+#include "movies.h"
 #include "pc_menu.h"
 #if MOHF_DEV
 #include "dev/dev.h"  // local dev tools, only in the dev build (src/dev/ is git-ignored)
@@ -54,7 +55,8 @@ const app::GameInfo app::kGame = {
                 {"blood", &blood::g_enabled, nullptr},
                 {"blood_splats", nullptr, &blood::g_splats_kept},
                 {"blood_size_min", nullptr, &blood::g_size_min},
-                {"blood_size_max", nullptr, &blood::g_size_max}},
+                {"blood_size_max", nullptr, &blood::g_size_max},
+                {"skip_intros", &movies::g_skip_intros, nullptr}},
     .load = kbm::Load,                    // [controls] and [mouse] from the settings file's toml::table
     .save = kbm::Save,                    // writes them back into it
     .init = [] {                          // after the settings load: writes the default settings file if missing
