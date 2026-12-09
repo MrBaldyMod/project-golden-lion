@@ -1,14 +1,10 @@
-// IN PROGRESS: the main menu and the mission log use boxes marked out by hand (kMainBoxes, kLogBoxes, from the dev
-// build's box editor) and move the game's own selection index straight to them. The other screens still use the
-// first pass (Analyse, Place: items and areas found from the screen's data) until their boxes are made.
-//
 // The mouse in the game's menus (docs/menu_mouse.md). The front end and the pause screen run on EA's UI studio (UIS):
 // each IStudio turns the controller's buttons into studio events every frame (0x51690) and the screen's scripts move
-// the highlight. Here, after that input step, the pointer is hit-tested against the current screen's items and the
-// studio is sent the same events a controller would (UISProcessEvent, 0x4F0B0): browse events, one a frame, until the
-// hovered item is the highlighted one, select (7) on a click, back (6, 9) on a right click. A screen's items, and
-// which of them is highlighted, are read from its live data; nothing is per screen except the pause screen's two
-// choice lists, whose highlight is a colour.
+// the highlight. Here, after that input step, the pointer is hit-tested against the current screen's boxes (kBoxes,
+// marked out by hand with the dev build's box editor) and the studio is sent the same events a controller would
+// (UISProcessEvent, 0x4F0B0): browse events until the hovered box's option is the highlighted one, select (7) on a
+// click, back (6, 9) on a right click. A box is live only while its option can be chosen; a screen without boxes
+// takes only right click and the wheel.
 #include "menu_mouse.h"
 
 #define NOMINMAX
@@ -193,17 +189,7 @@ Rect ShellToUnit(const Space& s, const Rect& r) {
             s.top + r.y1 / kShellH * s.sy};
 }
 
-// ---- text the studios print (game thread) ----
-
-struct Text {
-    std::vector<uint32_t> controls;  // the states of the controls being drawn, outermost first
-    Rect rect;                       // the guest's screen pixels
-};
-std::vector<uint32_t> g_drawing;  // the control states the studio is drawing (Transform)
-std::vector<Text> g_printed;      // since the last studio input
-std::vector<Text> g_texts;        // the last frame's
-std::set<uint32_t> g_text_states; // only text drawn inside these controls (the current screen's items) is measured
-int64_t g_texts_time = 0;
+std::vector<uint32_t> g_drawing;  // the control states the studio is drawing (Transform), game thread
 
 // ---- a screen's items ----
 
@@ -241,90 +227,189 @@ uint32_t g_pause_states[4] = {};           // C0..C3's states while the page is 
 std::atomic<int64_t> g_pause_time{0};      // the pause studio's last input with the page up
 constexpr double kPauseSeconds = 0.2;      // the page counts as up this long after
 bool PauseFresh() { return Seconds(Now() - g_pause_time) < kPauseSeconds; }
-// what the font printed this frame, in the guest's screen pixels: CONTINUE (to place OPTIONS), OPTIONS (for the pointer)
+// CONTINUE as the font printed it this frame, in the guest's screen pixels: OPTIONS is printed beside it
 struct Printed {
     bool valid = false;
     float x = 0, y = 0;     // where it was printed
     float mx = 0, my = 0;   // the measure's offset
     float w = 0, h = 0;
 };
-Printed g_continue_text, g_options_text;
+Printed g_continue_text;
 bool g_printing_options = false;
 
+constexpr uint32_t Sig(uint32_t controls, uint32_t maps, uint32_t objects) {
+    return controls | maps << 12 | objects << 24;
+}
+// the screens with boxes, by signature (control, map and object counts; the scripts are in shell.viv's .SCR files,
+// the pause screen's in each level's archive)
+constexpr uint32_t kMainSig = Sig(37, 31, 2);         // Master_Main
+constexpr uint32_t kLogSig = Sig(243, 142, 2);        // MissionLog
+constexpr uint32_t kOptionsSig = Sig(23, 14, 2);      // Options_Main
+constexpr uint32_t kBonusSig = Sig(41, 33, 2);        // opt_SecretCodes
+constexpr uint32_t kControllerSig = Sig(26, 14, 2);   // Controller_Main
+constexpr uint32_t kAudioSig = Sig(19, 14, 2);        // opt_Audio_Main
+constexpr uint32_t kDifficultySig = Sig(20, 41, 2);   // opt_Difficulty
+constexpr uint32_t kRecordsSig = Sig(15, 14, 2);      // PersonalRecords_Main
+constexpr uint32_t kMedalsSig = Sig(33, 31, 2);       // PR_Medals
+constexpr uint32_t kReturnSig = Sig(36, 56, 2);       // SaveContinueReplay
+constexpr uint32_t kPauseSig = Sig(16, 21, 2);        // PauseScr
+constexpr uint32_t kSubtitlesSig = Sig(4, 11, 2);     // Subtitle
+
 // the Options screen (pc_menu.cpp): its Controller box, and the PC box added beside it
-constexpr uint32_t kOptions[3] = {23, 14, 2};
 constexpr int kControllerItem = 5;
 constexpr int kPcBox = -2;  // the PC box's item number
 // the main menu: Back there asks to quit (pc_menu.cpp) unless its own dialog (control 29) is up
-constexpr uint32_t kMain[3] = {37, 31, 2};
 constexpr int kMainDialog = 29;
-// Screens with boxes marked out by hand (the dev build's box editor, menu_boxes.toml), in the shell's 640 x 448 space.
-// Their selection is the screen script's own index, read from its state, and the pointer moves it straight to the
-// box: the browse events are sent one after another in the same frame until the index is the box's (the scripts'
-// handlers run at once, so the steps between never show).
-enum BoxKind { kMainItem, kMission, kLevel, kSave };
-struct DirectBox {
-    BoxKind kind;
-    int a, b;  // main menu: index; mission: index; level: mission, row; save list: index
-    float x0, y0, x1, y1;
-};
 // the main menu (master_main): C0 +0x74 is the index, Left/Right step it (wrapping over 6: C1 Options, C17
-// multiplayer, C4 Play, C13 the pistol's place, C7 records, C10 Gallery; C13 is skipped while it is inactive)
+// multiplayer, C4 Play, C13 the pistol's place (next mission), C7 records, C10 Gallery; C13 is skipped while it is
+// inactive)
 constexpr int kMainIndex = 0x74;
 constexpr int kMainPistol = 13;
 constexpr int kMainMultiplayer = 1;  // the figurines' index
 constexpr int kMainPistolIndex = 3;  // the pistol's index (next mission)
-const DirectBox kMainBoxes[] = {
-    {kMainItem, 0, 0, 0.50f, 159.00f, 97.50f, 257.00f},     // headphones: Options
-    {kMainItem, 2, 0, 162, 149, 395, 277},                  // folder: Play
-    {kMainItem, 3, 0, 400, 132, 515, 228},                  // the pistol's place
-    {kMainItem, 4, 0, 372, 4, 612, 128},                    // latched box: personal records
-    {kMainItem, 5, 0, 537.00f, 138.50f, 639.00f, 279.50f},  // film reel: Gallery
-    // index 1, the figurines (multiplayer), left out for now
-};
 // the mission log (missionlog): C0 +0x74 the page (0 the missions or a mission's levels, 1 the game list), which
 // Left/Right switch. C2 the mission list: +0x78 the mission, +0x7C 1 while the missions show (0: a mission's
 // levels), +0x88 the missions' available flags (7). C3, C32, ... the missions' level lists: +0xA0 the row,
 // +0x8C the rows' flags (5). C217 the game list (save, load, new, delete): +0x74 the index. Up/Down step them.
-constexpr uint32_t kLog[3] = {243, 142, 2};
-constexpr int kLogRoot = 0, kLogMissions = 2, kLogGames = 217;
+// C222 the yes/no question (new game, ...), enabled while it is up: +0x70 0 yes (C227), 1 no (C228), Left/Right.
+constexpr int kLogRoot = 0, kLogMissions = 2, kLogGames = 217, kLogQuestion = 222;
 constexpr int kLogLevels[7] = {3, 32, 61, 90, 119, 148, 187};
-const DirectBox kLogBoxes[] = {
-    {kMission, 0, 0, 108.50f, 99.19f, 208.50f, 126.19f},   // D-Day
-    {kMission, 1, 0, 108.50f, 137.81f, 304.50f, 166.81f},  // Storming the Port
-    {kMission, 2, 0, 109.75f, 175.89f, 313.75f, 207.89f},  // Needle in a Haystack
-    {kMission, 3, 0, 111.25f, 215.14f, 342.25f, 248.14f},  // Bridges
-    {kMission, 4, 0, 110.00f, 255.91f, 278.00f, 287.91f},  // Rolling Thunder
-    {kMission, 5, 0, 111.75f, 296.48f, 293.75f, 327.48f},  // Horton's Nest
-    {kSave, 0, 0, 385.75f, 330.54f, 504.75f, 347.54f},     // save game
-    {kSave, 1, 0, 387.25f, 350.77f, 509.25f, 367.77f},     // load game
-    {kSave, 2, 0, 386.75f, 370.61f, 498.75f, 387.61f},     // new game
-    {kSave, 3, 0, 386.25f, 390.66f, 530.25f, 407.66f},     // delete game
-    // the levels, by mission and row (missions 2 to 6 start with their briefing; D-Day has none)
-    {kLevel, 0, 0, 157.25f, 140.68f, 307.25f, 169.68f},
-    {kLevel, 0, 1, 158.75f, 181.43f, 288.75f, 210.43f},
-    {kLevel, 1, 0, 155.00f, 142.36f, 232.00f, 172.36f},
-    {kLevel, 1, 1, 159.50f, 180.19f, 303.50f, 211.19f},
-    {kLevel, 1, 2, 159.00f, 220.44f, 271.00f, 252.44f},
-    {kLevel, 1, 3, 160.00f, 260.77f, 301.00f, 291.77f},
-    {kLevel, 1, 4, 159.75f, 301.46f, 312.75f, 330.46f},
-    {kLevel, 2, 0, 157.00f, 144.48f, 230.00f, 171.48f},
-    {kLevel, 2, 1, 158.75f, 181.31f, 288.75f, 211.31f},
-    {kLevel, 2, 2, 158.75f, 220.63f, 304.75f, 249.63f},
-    {kLevel, 2, 3, 159.75f, 260.96f, 327.75f, 290.96f},
-    {kLevel, 3, 0, 156.75f, 143.36f, 230.75f, 171.36f},
-    {kLevel, 3, 1, 159.75f, 181.31f, 299.75f, 211.31f},
-    {kLevel, 3, 2, 159.50f, 221.82f, 268.50f, 249.82f},
-    {kLevel, 3, 3, 159.00f, 261.39f, 299.00f, 290.39f},
-    {kLevel, 4, 0, 156.50f, 142.73f, 230.50f, 170.73f},
-    {kLevel, 4, 1, 157.25f, 180.38f, 241.25f, 210.38f},
-    {kLevel, 4, 2, 159.25f, 222.82f, 333.25f, 248.82f},
-    {kLevel, 4, 3, 158.75f, 261.20f, 234.75f, 289.20f},
-    {kLevel, 5, 0, 156.00f, 141.73f, 231.00f, 171.73f},
-    {kLevel, 5, 1, 161.00f, 182.12f, 335.00f, 209.12f},
-    {kLevel, 5, 2, 160.00f, 222.57f, 266.00f, 249.57f},
-    {kLevel, 5, 3, 159.50f, 260.70f, 295.50f, 291.70f},
-    {kLevel, 5, 4, 160.00f, 301.40f, 305.00f, 329.40f},
+
+// The boxes, made with the dev build's box editor (menu_boxes.toml beside the dev exe), in the shell's 640 x 448
+// space. Each is tied to its option's place in the screen script's own state:
+// - kMainItem, kMission, kLevel, kSave, and the index kinds (kLogAnswer to kReturnAnswer): an index in a control's
+//   state (IndexOf). Hovering sends the browse events one after another in the same frame until the index is the
+//   box's (the scripts' handlers run at once, so the steps between never show).
+// - kItem: a control the screen highlights by its enable flag (or the pause page's lists, the PC box, the pause
+//   page's OPTIONS), browsed to with the learned moves (NextButton).
+enum Kind {
+    kMainItem,       // a: index
+    kMission,        // a: mission
+    kLevel,          // a: mission, b: row
+    kSave,           // a: index (save, load, new, delete)
+    kLogAnswer,      // a: 0 yes, 1 no
+    kBonus,          // a: index (C0 +0xD8, Up/Down, wraps over 10, skips the codes not unlocked)
+    kControllerOpt,  // a: index (C0 +0x78, Left/Right: 0 controls C1, 1 invert C5, 2 crosshairs C8, 3 grenade C11,
+                     // 4 vibration C14)
+    kAudioOpt,       // a: index (C0 +0x78, Left/Right: 0 effects C1, 1 music C4)
+    kMedal,          // a: index (C0 +0x78, all four), b: a second index for the same place, -1 none
+    kReturn,         // a: index (C0 +0x7C, Up/Down: 0 save C18, 1 continue C17 (skipped while C0 +0x80 is 0),
+                     // 2 replay C16, 3 return to the menu C15); while C0 +0x8C is 0
+    kReturnAnswer,   // a: index (C0 +0x94, Up/Down: 0 yes C2, 1 no C1); while C0 +0x8C is not 0
+    kItem,           // a: control, kPcBox or kPauseOptions
+    kToggle,         // the screen's only option: select flips it (Subtitle: C0 +0x74 on/off)
+};
+struct UserBox {
+    const char* name;  // as in menu_boxes.toml
+    uint32_t sig;
+    Kind kind;
+    int a, b;
+    float x0, y0, x1, y1;
+};
+const UserBox kBoxes[] = {
+    // the main menu
+    {"mainmenu_options", kMainSig, kMainItem, 0, 0, 0.50f, 159.00f, 97.50f, 257.00f},
+    {"mainmenu_play", kMainSig, kMainItem, 2, 0, 185.67f, 159.74f, 375.67f, 264.74f},
+    {"mainmenu_nextmission", kMainSig, kMainItem, 3, 0, 378.67f, 127.78f, 478.67f, 197.78f},
+    {"mainmenu_records", kMainSig, kMainItem, 4, 0, 374.67f, 13.84f, 598.67f, 123.84f},
+    {"mainmenu_gallery", kMainSig, kMainItem, 5, 0, 537.00f, 138.50f, 639.00f, 279.50f},
+    // the mission log
+    {"mission_dday", kLogSig, kMission, 0, 0, 108.50f, 99.19f, 208.50f, 126.19f},
+    {"mission_storminport", kLogSig, kMission, 1, 0, 108.50f, 137.81f, 304.50f, 166.81f},
+    {"mission_needlehaystack", kLogSig, kMission, 2, 0, 109.75f, 175.89f, 313.75f, 207.89f},
+    {"mission_bridges", kLogSig, kMission, 3, 0, 111.25f, 215.14f, 342.25f, 248.14f},
+    {"mission_rollingthunder", kLogSig, kMission, 4, 0, 110.00f, 255.91f, 278.00f, 287.91f},
+    {"mission_horton", kLogSig, kMission, 5, 0, 111.75f, 296.48f, 293.75f, 327.48f},
+    {"mission_savegame", kLogSig, kSave, 0, 0, 385.75f, 330.54f, 504.75f, 347.54f},
+    {"mission_loadgame", kLogSig, kSave, 1, 0, 387.25f, 350.77f, 509.25f, 367.77f},
+    {"mission_newgame", kLogSig, kSave, 2, 0, 386.75f, 370.61f, 498.75f, 387.61f},
+    {"mission_deletegame", kLogSig, kSave, 3, 0, 386.25f, 390.66f, 530.25f, 407.66f},
+    // a mission's levels, by row (missions 2 to 6 start with their briefing; D-Day has none)
+    {"level_M1L1", kLogSig, kLevel, 0, 0, 157.25f, 140.68f, 307.25f, 169.68f},
+    {"level_M1L2", kLogSig, kLevel, 0, 1, 158.75f, 181.43f, 288.75f, 210.43f},
+    {"level_M2_briefing", kLogSig, kLevel, 1, 0, 155.00f, 142.36f, 232.00f, 172.36f},
+    {"level_M2L1", kLogSig, kLevel, 1, 1, 159.50f, 180.19f, 303.50f, 211.19f},
+    {"level_M2L2", kLogSig, kLevel, 1, 2, 159.00f, 220.44f, 271.00f, 252.44f},
+    {"level_M2L3", kLogSig, kLevel, 1, 3, 160.00f, 260.77f, 301.00f, 291.77f},
+    {"level_M2L4", kLogSig, kLevel, 1, 4, 159.75f, 301.46f, 312.75f, 330.46f},
+    {"level_M3_briefing", kLogSig, kLevel, 2, 0, 157.00f, 144.48f, 230.00f, 171.48f},
+    {"level_M3L1", kLogSig, kLevel, 2, 1, 158.75f, 181.31f, 288.75f, 211.31f},
+    {"level_M3L2", kLogSig, kLevel, 2, 2, 158.75f, 220.63f, 304.75f, 249.63f},
+    {"level_M3L3", kLogSig, kLevel, 2, 3, 159.75f, 260.96f, 327.75f, 290.96f},
+    {"level_M4_briefing", kLogSig, kLevel, 3, 0, 156.75f, 143.36f, 230.75f, 171.36f},
+    {"level_M4L1", kLogSig, kLevel, 3, 1, 159.75f, 181.31f, 299.75f, 211.31f},
+    {"level_M4L2", kLogSig, kLevel, 3, 2, 159.50f, 221.82f, 268.50f, 249.82f},
+    {"level_M4L3", kLogSig, kLevel, 3, 3, 159.00f, 261.39f, 299.00f, 290.39f},
+    {"level_M5_briefing", kLogSig, kLevel, 4, 0, 156.50f, 142.73f, 230.50f, 170.73f},
+    {"level_M5L1", kLogSig, kLevel, 4, 1, 157.25f, 180.38f, 241.25f, 210.38f},
+    {"level_M5L2", kLogSig, kLevel, 4, 2, 159.25f, 222.82f, 333.25f, 248.82f},
+    {"level_M5L3", kLogSig, kLevel, 4, 3, 158.75f, 261.20f, 234.75f, 289.20f},
+    {"level_M6_briefing", kLogSig, kLevel, 5, 0, 156.00f, 141.73f, 231.00f, 171.73f},
+    {"level_M6L1", kLogSig, kLevel, 5, 1, 161.00f, 182.12f, 335.00f, 209.12f},
+    {"level_M6L2", kLogSig, kLevel, 5, 2, 160.00f, 222.57f, 266.00f, 249.57f},
+    {"level_M6L3", kLogSig, kLevel, 5, 3, 159.50f, 260.70f, 295.50f, 291.70f},
+    {"level_M6L4", kLogSig, kLevel, 5, 4, 160.00f, 301.40f, 305.00f, 329.40f},
+    // the mission log's yes/no question
+    {"newgame_yes", kLogSig, kLogAnswer, 0, 0, 164.00f, 262.00f, 254.00f, 322.00f},
+    {"newgame_no", kLogSig, kLogAnswer, 1, 0, 319.67f, 263.38f, 409.67f, 323.38f},
+    // Options (the passwords box holds the bonus box: the smaller one wins where they overlap)
+    {"options_passwords", kOptionsSig, kItem, 1, 0, 16.67f, 171.13f, 156.67f, 373.13f},
+    {"options_bonus", kOptionsSig, kItem, 3, 0, 83.50f, 321.47f, 144.50f, 369.47f},
+    {"options_controller", kOptionsSig, kItem, 5, 0, 167.33f, 274.38f, 297.33f, 344.38f},
+    {"options_pcmenu", kOptionsSig, kItem, kPcBox, 0, 182.83f, 205.32f, 279.83f, 266.32f},
+    {"options_audio", kOptionsSig, kItem, 7, 0, 286.83f, 218.94f, 445.83f, 277.94f},
+    {"options_subtitles", kOptionsSig, kItem, 11, 0, 435.00f, 278.29f, 575.00f, 348.29f},
+    {"options_difficulty", kOptionsSig, kItem, 9, 0, 388.83f, 349.24f, 523.83f, 413.24f},
+    // Options > Subtitles
+    {"subtitles_toggle", kSubtitlesSig, kToggle, 0, 0, 178.00f, 240.80f, 468.00f, 390.80f},
+    // Options > Bonus (the codes in the list's order)
+    {"bonus_torpedo", kBonusSig, kBonus, 0, 0, 88.00f, 92.27f, 260.00f, 122.27f},
+    {"bonus_silverbullet", kBonusSig, kBonus, 1, 0, 87.50f, 123.63f, 198.50f, 152.63f},
+    {"bonus_bulletshield", kBonusSig, kBonus, 2, 0, 86.83f, 153.87f, 203.83f, 183.87f},
+    {"bonus_perfectionist", kBonusSig, kBonus, 3, 0, 87.50f, 185.29f, 204.50f, 215.29f},
+    {"bonus_invisenemy", kBonusSig, kBonus, 4, 0, 85.00f, 216.71f, 237.00f, 246.71f},
+    {"bonus_achilleshead", kBonusSig, kBonus, 5, 0, 87.17f, 247.77f, 216.17f, 276.77f},
+    {"bonus_rubbernades", kBonusSig, kBonus, 6, 0, 86.50f, 278.13f, 249.50f, 306.13f},
+    {"bonus_menwithhats", kBonusSig, kBonus, 7, 0, 85.33f, 308.56f, 231.33f, 338.56f},
+    {"bonus_snipeorama", kBonusSig, kBonus, 8, 0, 84.00f, 340.72f, 220.00f, 369.72f},
+    // Options > Controller
+    {"controller_controls", kControllerSig, kControllerOpt, 0, 0, 69.67f, 132.90f, 289.67f, 285.90f},
+    {"controller_invertaxis", kControllerSig, kControllerOpt, 1, 0, 340.83f, 203.21f, 449.83f, 236.21f},
+    {"controller_crosshairs", kControllerSig, kControllerOpt, 2, 0, 476.17f, 203.14f, 589.17f, 236.14f},
+    {"controller_nadecook", kControllerSig, kControllerOpt, 3, 0, 408.83f, 305.07f, 517.83f, 337.07f},
+    {"controller_vibrate", kControllerSig, kControllerOpt, 4, 0, 387.17f, 344.24f, 540.17f, 384.24f},
+    // Options > Audio
+    {"audio_soundeffects", kAudioSig, kAudioOpt, 0, 0, 120.00f, 98.07f, 208.00f, 182.07f},
+    {"audio_music", kAudioSig, kAudioOpt, 1, 0, 444.83f, 99.49f, 529.83f, 185.49f},
+    // Options > Difficulty
+    {"difficulty_easy", kDifficultySig, kItem, 7, 0, 129.67f, 58.24f, 489.67f, 138.24f},
+    {"difficulty_normal", kDifficultySig, kItem, 4, 0, 138.00f, 167.24f, 478.00f, 247.24f},
+    {"difficulty_hard", kDifficultySig, kItem, 1, 0, 108.33f, 276.31f, 508.33f, 356.31f},
+    // Personal records
+    {"records_medals", kRecordsSig, kItem, 2, 0, 156.00f, 224.09f, 476.00f, 364.09f},
+    {"records_stats", kRecordsSig, kItem, 4, 0, 227.67f, 53.69f, 477.67f, 213.69f},
+    // Personal records > Medals (index: 0 C1, 1 C2, 2 and 7 C9 (the middle), 3 C3, 4 C4, 5 C5, 6 C6, 8 C7, 9 C8)
+    {"medals_1", kMedalsSig, kMedal, 0, -1, 48.67f, 22.89f, 138.67f, 162.89f},
+    {"medals_2", kMedalsSig, kMedal, 1, -1, 168.00f, 23.40f, 258.00f, 163.40f},
+    {"medals_3", kMedalsSig, kMedal, 2, 7, 278.33f, 87.29f, 368.33f, 227.29f},
+    {"medals_4", kMedalsSig, kMedal, 3, -1, 383.33f, 24.89f, 473.33f, 164.89f},
+    {"medals_5", kMedalsSig, kMedal, 4, -1, 499.33f, 24.71f, 589.33f, 164.71f},
+    {"medals_6", kMedalsSig, kMedal, 5, -1, 50.00f, 173.29f, 140.00f, 313.29f},
+    {"medals_7", kMedalsSig, kMedal, 6, -1, 167.33f, 173.98f, 257.33f, 313.98f},
+    {"medals_8", kMedalsSig, kMedal, 8, -1, 383.67f, 175.09f, 473.67f, 315.09f},
+    {"medals_9", kMedalsSig, kMedal, 9, -1, 498.67f, 174.93f, 588.67f, 314.93f},
+    // the pause screen: the page, then the abort question
+    {"pausescreen_continue", kPauseSig, kItem, kPauseContinue, 0, 38.00f, 359.84f, 162.00f, 379.84f},
+    {"pausescreen_options", kPauseSig, kItem, kPauseOptions, 0, 258.67f, 359.34f, 370.67f, 380.34f},
+    {"pausescreen_quit", kPauseSig, kItem, kPauseQuit, 0, 500.67f, 360.91f, 560.67f, 382.91f},
+    {"pausequit_no", kPauseSig, kItem, 6, 0, 368.33f, 241.50f, 410.33f, 264.50f},
+    {"pausequit_yes", kPauseSig, kItem, 7, 0, 227.00f, 243.56f, 273.00f, 265.56f},
+    // after a level: save / continue / replay / return to the menu, then the continue-without-saving question
+    {"returnscreen_save", kReturnSig, kReturn, 0, 0, 235.67f, 169.30f, 285.67f, 198.30f},
+    {"returnscreen_replay", kReturnSig, kReturn, 2, 0, 239.00f, 249.07f, 359.00f, 279.07f},
+    {"returnscreen_returntomenu", kReturnSig, kReturn, 3, 0, 235.67f, 290.82f, 437.67f, 316.82f},
+    {"continuewithoutsave_yes", kReturnSig, kReturnAnswer, 0, 0, 300.67f, 235.76f, 350.67f, 265.76f},
+    {"continuewithoutsave_no", kReturnSig, kReturnAnswer, 1, 0, 303.00f, 277.76f, 343.00f, 307.76f},
 };
 
 struct Screen {
@@ -338,8 +423,6 @@ struct Screen {
     const Known* known = nullptr;
     bool options = false, main = false, log = false;
 };
-
-uint32_t Sig(uint32_t controls, uint32_t maps, uint32_t objects) { return controls | maps << 12 | objects << 24; }
 
 // UIS byte code (the decomp's UISStack.c): each opcode's operand bytes
 int OperandBytes(uint8_t op) {
@@ -458,9 +541,9 @@ const Screen& Analyse(uint32_t data) {
             }
         }
     }
-    s.options = sig == Sig(kOptions[0], kOptions[1], kOptions[2]);
-    s.main = sig == Sig(kMain[0], kMain[1], kMain[2]);
-    s.log = sig == Sig(kLog[0], kLog[1], kLog[2]);
+    s.options = sig == kOptionsSig;
+    s.main = sig == kMainSig;
+    s.log = sig == kLogSig;
     for (const Known& k : kKnown) {
         if (sig != Sig(k.controls, k.maps, k.objects)) continue;
         s.known = &k;
@@ -482,65 +565,6 @@ const Screen& Analyse(uint32_t data) {
     return s;
 }
 
-// a control's placement: position (+8, +0xC), pivot (+0x14, +0x18), scale (+0x2C, +0x30); rotation is left out
-struct Affine {
-    float sx = 1, sy = 1, tx = 0, ty = 0;
-    float X(float x) const { return sx * x + tx; }
-    float Y(float y) const { return sy * y + ty; }
-};
-Affine Local(uint32_t state) {
-    if (!Readable(state, 0x34)) return {};
-    float px = RF(state + 8), py = RF(state + 0xC), vx = RF(state + 0x14), vy = RF(state + 0x18);
-    float sx = RF(state + 0x2C), sy = RF(state + 0x30);
-    if (sx == 0) sx = 1;
-    if (sy == 0) sy = 1;
-    return {sx, sy, px + vx - sx * vx, py + vy - sy * vy};
-}
-Affine Then(const Affine& outer, const Affine& inner) {
-    return {outer.sx * inner.sx, outer.sy * inner.sy, outer.sx * inner.tx + outer.tx, outer.sy * inner.ty + outer.ty};
-}
-Affine World(const Screen& s, int control) {
-    std::vector<int> chain;
-    for (int c = control, guard = 0; c >= 0 && guard < 64; c = s.parent[size_t(c)], guard++) chain.push_back(c);
-    Affine a;
-    for (auto it = chain.rbegin(); it != chain.rend(); ++it) a = Then(a, Local(s.states[size_t(*it)]));
-    return a;
-}
-
-// the polygons a control and its children draw (plugin 0; records of 4 vertices of u, v, x, y, z, colour from +8),
-// in the shell's space, whether or not they show now: a highlight is often hidden until its item is highlighted
-void Polygons(const Screen& s, int control, const Affine& at, std::vector<Rect>& out, int depth = 0) {
-    if (depth > 16 || control < 0 || control >= int(s.count)) return;
-    uint32_t entry = Ptr(s.data, R32(s.data + 4)) + uint32_t(control) * 20;
-    uint32_t map_count = R32(entry + 4), map_list = Ptr(s.data, R32(entry + 8));
-    for (uint32_t m = 0; m < map_count && m < 256; m++) {
-        uint32_t map = Ptr(s.data, R32(map_list + m * 4));
-        uint32_t actions = R32(map + 4), list = Ptr(s.data, R32(map + 8));
-        for (uint32_t a = 0; a < actions && a < 256; a++) {
-            uint32_t action = list + a * 8;
-            if (!Readable(action, 8)) break;
-            uint16_t type = kernel::R16(action);
-            uint32_t value = kernel::R32(action + 4);
-            if (type == 0xFFFF) {
-                if (value < s.count && s.parent[value] == control)
-                    Polygons(s, int(value), Then(at, Local(s.states[value])), out, depth + 1);
-            } else if (type == 0) {
-                uint32_t record = Ptr(s.data, value);
-                if (!Readable(record, 0x70)) continue;
-                Rect r{1e9f, 1e9f, -1e9f, -1e9f};
-                for (uint32_t v = 0; v < 4; v++) {
-                    float x = RF(record + 0x10 + v * 24), y = RF(record + 0x14 + v * 24);
-                    r.x0 = std::min(r.x0, at.X(x));
-                    r.y0 = std::min(r.y0, at.Y(y));
-                    r.x1 = std::max(r.x1, at.X(x));
-                    r.y1 = std::max(r.y1, at.Y(y));
-                }
-                if (r.Valid() && r.x0 > -1000 && r.x1 < 2000 && r.y0 > -1000 && r.y1 < 2000) out.push_back(r);
-            }
-        }
-    }
-}
-
 // an item and where it is, in the picture (0..1)
 struct Item {
     int control;
@@ -556,62 +580,6 @@ struct Item {
         return b;
     }
 };
-
-bool Enabled(uint32_t state);
-
-std::vector<Item> Place(const Screen& s, const Space& space) {
-    std::vector<Item> items;
-    if (s.main) {  // only while the main menu's own dialog is up (the desk is a direct screen): placed by its text
-        for (int c : s.items) {
-            Item item{c, {}};
-            if (c == kMainDialog) {
-                uint32_t state = s.states[size_t(c)];
-                for (const Text& t : g_texts)
-                    if (std::find(t.controls.begin(), t.controls.end(), state) != t.controls.end())
-                        item.rects.push_back(
-                            {t.rect.x0 / space.w, t.rect.y0 / space.h, t.rect.x1 / space.w, t.rect.y1 / space.h});
-            }
-            items.push_back(std::move(item));
-        }
-        return items;
-    }
-    std::vector<std::vector<Rect>> polys(s.items.size());
-    std::map<std::tuple<int, int, int, int>, int> uses;  // a rectangle every item has is a shared slot, not the item
-    auto key = [](const Rect& r) {
-        return std::make_tuple(int(std::lround(r.x0)), int(std::lround(r.y0)), int(std::lround(r.x1)), int(std::lround(r.y1)));
-    };
-    for (size_t i = 0; i < s.items.size(); i++) {
-        int c = s.items[i];
-        Polygons(s, c, World(s, c), polys[i]);
-        std::set<std::tuple<int, int, int, int>> mine;
-        for (const Rect& r : polys[i]) mine.insert(key(r));
-        for (const auto& k : mine) uses[k]++;
-    }
-    for (size_t i = 0; i < s.items.size(); i++) {
-        Item item{s.items[i], {}};
-        for (const Rect& r : polys[i]) {
-            if (s.items.size() > 1 && uses[key(r)] > 1) continue;
-            if (r.Area() > 0.6f * kShellW * kShellH) continue;  // a backdrop
-            item.rects.push_back(ShellToUnit(space, r));
-        }
-        uint32_t state = s.states[size_t(item.control)];
-        for (const Text& t : g_texts) {
-            if (std::find(t.controls.begin(), t.controls.end(), state) == t.controls.end()) continue;
-            item.rects.push_back({t.rect.x0 / space.w, t.rect.y0 / space.h, t.rect.x1 / space.w, t.rect.y1 / space.h});
-        }
-        items.push_back(std::move(item));
-    }
-    if (s.options) {  // the PC box, on the blank radio above the Controller box
-        const float* b = pcmenu::BoxRect();
-        items.push_back({kPcBox, {ShellToUnit(space, {b[0], b[1], b[2], b[3]})}});
-    }
-    if (g_pause_index >= 0 && PauseFresh() && g_options_text.valid) {  // the pause page's OPTIONS, as it was printed
-        const Printed& t = g_options_text;
-        float x0 = t.x + t.mx, y0 = t.y + t.my;
-        items.push_back({kPauseOptions, {{x0 / space.w, y0 / space.h, (x0 + t.w) / space.w, (y0 + t.h) / space.h}}});
-    }
-    return items;
-}
 
 // the item under a point of the picture: of those whose rectangle holds it, the smallest rectangle
 int HitTest(const std::vector<Item>& items, float u, float v) {
@@ -1023,28 +991,12 @@ void SetFontColour(uint32_t font, uint32_t colour) {
 
 }  // namespace
 
-void TextPrinted(X86Context& ctx, uint32_t font, float x, float y, uint32_t text) {
+void TextPrinted(X86Context&, uint32_t font, float, float, uint32_t) {
     // OPTIONS highlighted: CONTINUE and QUIT print grey, whatever the script painted (the text draw set the font's
     // colour just before)
     if (!g_printing_options && !g_drawing.empty() && g_pause_options && PauseFresh() && Readable(font + 0x24) &&
         (g_drawing.back() == g_pause_states[kPauseContinue] || g_drawing.back() == g_pause_states[kPauseQuit]))
         SetFontColour(font, PauseColour(false));
-    if (g_printing_options || g_drawing.empty() || g_text_states.empty()) return;
-    bool wanted = false;
-    for (uint32_t state : g_drawing)
-        if (g_text_states.count(state)) wanted = true;
-    if (!wanted || !std::isfinite(x) || !std::isfinite(y)) return;
-    Printed m;
-    if (!Measure(ctx, font, text, m)) return;
-    float mx = m.mx, my = m.my, w = m.w, h = m.h;
-    Text t{g_drawing, {x + mx, y + my, x + mx + w, y + my + h}};
-    if (g_printed.size() < 512) g_printed.push_back(std::move(t));
-    static int told = 0;
-    if (told < 6) {
-        told++;
-        LOGR("menu mouse: text \"%.24s\" at %.1f, %.1f: %.1f x %.1f (offset %.1f, %.1f)",
-             reinterpret_cast<const char*>(kernel::HostPtr(text)), x, y, w, h, mx, my);
-    }
 }
 
 void TextDone(X86Context& ctx, uint32_t font, float x, float y, uint32_t text) {
@@ -1112,13 +1064,11 @@ void TextDone(X86Context& ctx, uint32_t font, float x, float y, uint32_t text) {
     kernel::W32(data + 0x20, old_data);
     unscale();
     ctx.esp = saved;
-    o.valid = true;
-    g_options_text = o;
 }
 
 namespace {
 
-// ---- screens with hand-made boxes (kMainBoxes, kLogBoxes) ----
+// ---- the boxes ----
 
 int32_t SI(const Screen& s, int control, uint32_t offset) { return int32_t(R32(s.states[size_t(control)] + offset)); }
 
@@ -1135,35 +1085,6 @@ int LevelIndex(const Screen& s, int mission, int row) {
     auto open = [&](int i) { return SI(s, list, 0x8C + 4 * uint32_t(i)) != 0; };
     for (int i = 0, n = 0; i < 5; i++)
         if (open(i) && n++ == row) return i;
-    return -1;
-}
-
-bool BoxLive(const Screen& s, const DirectBox& b) {
-    switch (b.kind) {
-        case kMainItem: return b.a != 3 || SI(s, kMainPistol, 0) != 0;  // the game skips it while it is inactive
-        case kMission: return OpenMission(s) < 0 && SI(s, kLogMissions, 0x88 + 4 * uint32_t(b.a)) != 0;
-        case kLevel: return OpenMission(s) == b.a && LevelIndex(s, b.a, b.b) >= 0;
-        case kSave: return true;
-    }
-    return false;
-}
-
-bool BoxHere(const Screen& s, const DirectBox& b) {
-    switch (b.kind) {
-        case kMainItem: return SI(s, 0, kMainIndex) == b.a;
-        case kSave: return SI(s, kLogRoot, 0x74) == 1 && SI(s, kLogGames, 0x74) == b.a;
-        case kMission:
-            return SI(s, kLogRoot, 0x74) == 0 && OpenMission(s) < 0 && SI(s, kLogMissions, 0x78) == b.a;
-        case kLevel:
-            return SI(s, kLogRoot, 0x74) == 0 && OpenMission(s) == b.a &&
-                   SI(s, kLogLevels[b.a], 0xA0) == LevelIndex(s, b.a, b.b);
-    }
-    return false;
-}
-
-int DirectCurrent(const Screen& s, const DirectBox* boxes, size_t count) {
-    for (size_t i = 0; i < count; i++)
-        if (BoxHere(s, boxes[i])) return int(i);
     return -1;
 }
 
@@ -1199,7 +1120,149 @@ bool StepTo(X86Context& ctx, uint32_t info, int port, uint32_t addr, int32_t tar
     return int32_t(R32(addr)) == target;
 }
 
-bool DirectGo(X86Context& ctx, uint32_t info, int port, const Screen& s, const DirectBox& b) {
+// the index an index kind's box is tied to: a control's state offset, and the browse buttons that step it
+struct IndexAt {
+    int control = -1;
+    uint32_t offset = 0;
+    uint32_t buttons = 0;  // bit per button
+};
+constexpr uint32_t kUpDown = 1u << kUp | 1u << kDown, kLeftRight = 1u << kLeft | 1u << kRight;
+IndexAt IndexOf(Kind kind) {
+    switch (kind) {
+        case kLogAnswer: return {kLogQuestion, 0x70, kLeftRight};
+        case kBonus: return {0, 0xD8, kUpDown};
+        case kControllerOpt:
+        case kAudioOpt: return {0, 0x78, kLeftRight};
+        case kMedal: return {0, 0x78, kUpDown | kLeftRight};
+        case kReturn: return {0, 0x7C, kUpDown};
+        case kReturnAnswer: return {0, 0x94, kUpDown};
+        default: return {};
+    }
+}
+
+bool LogQuestion(const Screen& s) { return Enabled(s.states[kLogQuestion]); }
+
+// a kItem box's option can be chosen now: on the pause screen, while its list is the one up (the first enabled of
+// kKnown's lists; OPTIONS with the page's)
+bool ItemLive(const Screen& s, int item) {
+    if (!s.known) return true;
+    for (const Choices& c : s.known->lists) {
+        if (c.control >= int(s.count) || !Enabled(s.states[size_t(c.control)])) continue;
+        if (item == kPauseOptions) return c.control == kPauseList;
+        return std::find(c.items.begin(), c.items.end(), item) != c.items.end();
+    }
+    return false;
+}
+
+// the box's option shows and can be chosen now
+bool BoxLive(const Screen& s, const UserBox& b) {
+    switch (b.kind) {
+        case kMainItem:  // not under the main menu's own dialog; the pistol only while it is active (else skipped)
+            return !Enabled(s.states[kMainDialog]) && (b.a != kMainPistolIndex || SI(s, kMainPistol, 0) != 0);
+        case kMission:
+            return !LogQuestion(s) && OpenMission(s) < 0 && SI(s, kLogMissions, 0x88 + 4 * uint32_t(b.a)) != 0;
+        case kLevel: return !LogQuestion(s) && OpenMission(s) == b.a && LevelIndex(s, b.a, b.b) >= 0;
+        case kSave: return !LogQuestion(s);
+        case kLogAnswer: return LogQuestion(s);
+        case kBonus:  // unlocked: C0 +0x7C is an array [2][10] (data from +0x88), [0][code] is 1 once it is
+            return SI(s, 0, 0x88 + 8 * uint32_t(b.a)) == 1;
+        case kControllerOpt:
+        case kAudioOpt:
+        case kMedal: return true;
+        case kReturn: return SI(s, 0, 0x8C) == 0;
+        case kReturnAnswer: return SI(s, 0, 0x8C) != 0;
+        case kItem: return ItemLive(s, b.a);
+        case kToggle: return true;
+    }
+    return false;
+}
+
+// the box's option is the highlighted one
+bool BoxHere(const Screen& s, const UserBox& b) {
+    switch (b.kind) {
+        case kMainItem: return SI(s, 0, kMainIndex) == b.a;
+        case kSave: return SI(s, kLogRoot, 0x74) == 1 && SI(s, kLogGames, 0x74) == b.a;
+        case kMission:
+            return SI(s, kLogRoot, 0x74) == 0 && OpenMission(s) < 0 && SI(s, kLogMissions, 0x78) == b.a;
+        case kLevel:
+            return SI(s, kLogRoot, 0x74) == 0 && OpenMission(s) == b.a &&
+                   SI(s, kLogLevels[b.a], 0xA0) == LevelIndex(s, b.a, b.b);
+        case kItem: return false;  // kItem screens browse with Current
+        case kToggle: return true;
+        default: {
+            IndexAt at = IndexOf(b.kind);
+            int32_t v = SI(s, at.control, at.offset);
+            return v == b.a || (b.kind == kMedal && b.b >= 0 && v == b.b);
+        }
+    }
+}
+
+using Boxes = std::vector<const UserBox*>;
+
+int DirectCurrent(const Screen& s, const Boxes& boxes) {
+    for (size_t i = 0; i < boxes.size(); i++)
+        if (BoxLive(s, *boxes[i]) && BoxHere(s, *boxes[i])) return int(i);
+    return -1;
+}
+
+// an index kind: browse events, all in this frame, until the index is the box's. In a list (one pair of buttons) each
+// step goes towards the target's index; on a grid (the medals) it tries the buttons that point from the highlighted
+// option's box towards the target first (the last button that moved it when the highlighted option has no box). A
+// button that leaves the index where it was is not tried there again. Only the last step's sounds play.
+bool IndexGo(X86Context& ctx, uint32_t info, int port, const Screen& s, const Boxes& boxes, const UserBox& to) {
+    IndexAt ia = IndexOf(to.kind);
+    if (ia.control < 0) return false;
+    uint32_t addr = s.states[size_t(ia.control)] + ia.offset;
+    std::set<std::pair<int32_t, int>> dead;
+    int last = -1;
+    g_held.clear();
+    for (int n = 0; n < 16; n++) {
+        if (BoxHere(s, to)) {
+            PlayHeld(ctx);
+            return true;
+        }
+        int32_t at = int32_t(R32(addr));
+        const UserBox* from = nullptr;
+        for (const UserBox* b : boxes)
+            if (b->kind == to.kind && BoxHere(s, *b)) from = b;
+        std::vector<int> order;
+        if (ia.buttons == kUpDown || ia.buttons == kLeftRight) {
+            // a list: towards the target's index (a wrapping list gets there either way)
+            int less = ia.buttons == kUpDown ? kUp : kLeft, more = ia.buttons == kUpDown ? kDown : kRight;
+            bool up = to.a > at;
+            order = {up ? more : less, up ? less : more};
+        } else if (!from && last >= 0) {
+            order.push_back(last);
+        }
+        float dx = 0, dy = 0;
+        if (from) {
+            dx = (to.x0 + to.x1 - from->x0 - from->x1) / 2;
+            dy = (to.y0 + to.y1 - from->y0 - from->y1) / 2;
+        }
+        int h = dx >= 0 ? kRight : kLeft, v = dy >= 0 ? kDown : kUp;
+        int h2 = h == kRight ? kLeft : kRight, v2 = v == kDown ? kUp : kDown;
+        if (std::abs(dx) >= std::abs(dy)) order.insert(order.end(), {h, v, v2, h2});
+        else order.insert(order.end(), {v, h, h2, v2});
+        bool moved = false;
+        for (int button : order) {
+            if (!(ia.buttons & (1u << button)) || dead.count({at, button})) continue;
+            SendHeld(ctx, info, port, button);
+            if (int32_t(R32(addr)) != at) {
+                last = button;
+                moved = true;
+                break;
+            }
+            dead.insert({at, button});
+        }
+        if (!moved) break;
+    }
+    bool here = BoxHere(s, to);
+    if (here) PlayHeld(ctx);
+    g_held.clear();
+    return here;
+}
+
+bool DirectGo(X86Context& ctx, uint32_t info, int port, const Screen& s, const Boxes& boxes, const UserBox& b) {
     // the main menu: passing the pistol starts its animation (its sound is held back, the animation is not), so
     // the way round avoids it while it is live (the game skips it otherwise); the figurines a little less
     if (b.kind == kMainItem) {
@@ -1208,6 +1271,8 @@ bool DirectGo(X86Context& ctx, uint32_t info, int port, const Screen& s, const D
         if (SI(s, kMainPistol, 0) != 0) cost[kMainPistolIndex] = 10;
         return StepTo(ctx, info, port, s.states[0] + kMainIndex, b.a, kLeft, kRight, 6, cost);
     }
+    if (b.kind == kToggle) return true;
+    if (b.kind != kSave && b.kind != kMission && b.kind != kLevel) return IndexGo(ctx, info, port, s, boxes, b);
     int page = b.kind == kSave ? 1 : 0;  // the mission log: the page first (Left and Right both switch it)
     if (SI(s, kLogRoot, 0x74) != page) {
         Send(ctx, info, port, page ? kRight : kLeft);
@@ -1251,17 +1316,17 @@ void Publish(bool pause, const Screen& s, uint32_t data, uint32_t entry, int cur
 
 // the pointer on a screen with hand-made boxes: hovering moves the selection straight to the box, a click selects
 void DirectInput(X86Context& ctx, uint32_t info, int port, bool pause, const Screen& s, uint32_t data, uint32_t entry,
-                 const Space& space, const DirectBox* boxes, size_t count) {
+                 const Space& space, const Boxes& boxes) {
     if (s.log) LogMissionLog(s);
     auto live = [&] {
         std::vector<Item> items;
-        for (size_t i = 0; i < count; i++)
-            if (BoxLive(s, boxes[i]))
-                items.push_back({int(i), {ShellToUnit(space, {boxes[i].x0, boxes[i].y0, boxes[i].x1, boxes[i].y1})}});
+        for (size_t i = 0; i < boxes.size(); i++)
+            if (BoxLive(s, *boxes[i]))
+                items.push_back({int(i), {ShellToUnit(space, {boxes[i]->x0, boxes[i]->y0, boxes[i]->x1, boxes[i]->y1})}});
         return items;
     };
     std::vector<Item> items = live();
-    int cur = DirectCurrent(s, boxes, count);
+    int cur = DirectCurrent(s, boxes);
 
     float cx, cy, cw, ch;
     int hover = -1;
@@ -1275,8 +1340,8 @@ void DirectInput(X86Context& ctx, uint32_t info, int port, bool pause, const Scr
         moved = g_game_track.Moved(cx, cy);
     }
     auto go = [&](int box) {
-        DirectGo(ctx, info, port, s, boxes[size_t(box)]);
-        cur = DirectCurrent(s, boxes, count);
+        DirectGo(ctx, info, port, s, boxes, *boxes[size_t(box)]);
+        cur = DirectCurrent(s, boxes);
         return cur == box;
     };
     // hovering a box selects it at once; a pointer at rest leaves the keyboard's choice alone
@@ -1284,10 +1349,10 @@ void DirectInput(X86Context& ctx, uint32_t info, int port, bool pause, const Scr
     for (int n = TakeLeftClicks(); n > 0; n--) {
         if (!shown || hover < 0) continue;
         if (hover == cur || go(hover)) Send(ctx, info, port, kSelect);
-        cur = DirectCurrent(s, boxes, count);
+        cur = DirectCurrent(s, boxes);
     }
     for (int n = TakeRightClicks(); n > 0; n--) {
-        if (s.main) {
+        if (s.main && !Enabled(s.states[kMainDialog])) {
             pcmenu::AskQuit();
             break;
         }
@@ -1298,7 +1363,7 @@ void DirectInput(X86Context& ctx, uint32_t info, int port, bool pause, const Scr
         Send(ctx, info, port, notches > 0 ? kUp : kDown);
 
     items = live();  // a click may have changed what shows
-    cur = DirectCurrent(s, boxes, count);
+    cur = DirectCurrent(s, boxes);
     std::vector<Box> view;
     for (const Item& i : items) view.push_back({i.rects[0], i.control == hover ? 2 : i.control == cur ? 1 : 0});
     Publish(pause, s, data, entry, cur, space, std::move(view));
@@ -1340,7 +1405,6 @@ void PauseFrame(X86Context& ctx, uint32_t info, int port, const Screen& s) {
               !Enabled(s.states[kPauseAbort]);
     if (!up || !PauseFresh()) {  // a new pause starts on CONTINUE, as the game's own page does
         g_pause_options = false;
-        g_options_text.valid = false;
         g_continue_text.valid = false;
     }
     if (!up) {
@@ -1381,12 +1445,6 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
     int64_t now = Now();
     g_menu_time = now;
     if (!pause) g_shell_time = now;
-    // the text drawn since the last frame
-    if (!g_printed.empty() || Seconds(now - g_texts_time) > 0.1) {
-        g_texts.swap(g_printed);
-        g_printed.clear();
-        g_texts_time = now;
-    }
 
     // the current screen: the top modal's, else the studio's current one (as UISProcessEvent finds it)
     uint32_t screens = R32(info + 0x30), screen_count = R32(info + 0x2C), current = R32(info + 0x24);
@@ -1402,7 +1460,6 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
     uint32_t data = R32(screens + current * 12 + 8);
     if (!Readable(data, 0x20)) return;
     const Screen& s = Analyse(data);
-    g_text_states.clear();
     if (!s.count) return;
     int32_t locked = int32_t(R32(kLockedPort));
     int port = locked >= 0 && locked < 4 ? locked : 0;
@@ -1411,19 +1468,14 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
         g_nav.target = -1;
         return;
     }
-    // the main menu (unless its own dialog is up) and the mission log have hand-made boxes
-    const DirectBox* direct = nullptr;
-    size_t direct_count = 0;
-    if (s.main && !Enabled(s.states[kMainDialog])) {
-        direct = kMainBoxes;
-        direct_count = std::size(kMainBoxes);
-    } else if (s.log) {
-        direct = kLogBoxes;
-        direct_count = std::size(kLogBoxes);
+    // the screen's boxes: tied to an index (DirectInput), or to controls browsed to with the learned moves (below)
+    Boxes boxes;
+    bool direct = false;
+    for (const UserBox& b : kBoxes) {
+        if (b.sig != s.sig || (b.sig == kPauseSig) != pause) continue;
+        boxes.push_back(&b);
+        if (b.kind != kItem) direct = true;
     }
-    if (s.main) g_text_states.insert(s.states[kMainDialog]);  // its dialog is placed by its text
-    else if (!direct)
-        for (int c : s.items) g_text_states.insert(s.states[size_t(c)]);
     Space space = ReadSpace();
     uint32_t entry = screens + current * 12;
 
@@ -1432,10 +1484,12 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
         g_nav.data = data;
     }
     if (direct) {
-        DirectInput(ctx, info, port, pause, s, data, entry, space, direct, direct_count);
+        DirectInput(ctx, info, port, pause, s, data, entry, space, boxes);
         return;
     }
-    std::vector<Item> items = Place(s, space);
+    std::vector<Item> items;  // the live boxes, by the item they stand for
+    for (const UserBox* b : boxes)
+        if (BoxLive(s, *b)) items.push_back({b->a, {ShellToUnit(space, {b->x0, b->y0, b->x1, b->y1})}});
     const Choices* list = nullptr;
     int cur = Current(s, &list);
 
@@ -1474,7 +1528,6 @@ void StudioInput(X86Context& ctx, uint32_t studio) {
         if (!shown) continue;
         if (hover != -1 && hover == cur) select();
         else if (hover != -1) go(hover, true);
-        else if (items.empty()) Send(ctx, info, port, kSelect);  // a screen without items: a click is A
     }
     for (int n = TakeRightClicks(); n > 0; n--) {
         if (s.main && !Enabled(s.states[kMainDialog])) {
