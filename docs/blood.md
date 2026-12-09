@@ -224,8 +224,8 @@ wall just in front of a real wall doesn't fail the check (confirmed).
 not the game would put a bullet hole there. No splats appeared on water or on the invisible railings.
 
 **Settings (confirmed).** `blood` (on/off, PC Options > Display > Blood): off, the hit hooks return at once, nothing
-is loaded, our bins aren't drawn (`blood::Hidden`) and their splats are cleared. `blood_brightness` (10-100%) sets
-the splats' vertex colour for new splats (decals are drawn unlit; unconfirmed that the colour darkens them).
+is loaded, our bins aren't drawn (`blood::Hidden`) and their splats are cleared. Splats are drawn unlit, with a
+white vertex colour: their look is the PNG's alone.
 
 ## Particle effects
 
