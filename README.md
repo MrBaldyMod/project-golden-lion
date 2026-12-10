@@ -5,6 +5,9 @@
 <p align="center">
 Unofficial native PC port of Medal of Honor: Frontline for the OG Xbox, using XBERecomp. Work in progress.
 </p>
+<p align="center">
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
 
 > [!NOTE]
 > This project does not include any game assets. You must provide the files from your own legally acquired copy of the game to install or build.
@@ -14,6 +17,7 @@ Unofficial native PC port of Medal of Honor: Frontline for the OG Xbox, using XB
 - Put your game files in the `assets` folder. This can be an ISO, or the extracted data files.
 - Run `MOHF.exe`. The first start compiles the game's code for your PC, this only happens once.
 - Recomp settings can be adjusted in `settings.toml` beside the exe.
+- Or let [RecompLauncher](https://recomplauncher.com) do it: pick your disc image or game folder, it checks it, compiles the game's code and starts it. For your own scripts or shortcuts, `MOHF.exe --game=<path>` takes the game from that disc image or folder instead of `assets`, and `MOHF.exe --prepare --game=<path>` compiles the game's code without a window and exits.
 
 ## Features
 
