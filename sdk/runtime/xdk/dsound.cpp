@@ -4,6 +4,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -1174,6 +1175,27 @@ static void SetSource(Voice& v, uint32_t source) {
     v.room_rolloff = F32(R32(source + 0x10));
 }
 
+// XBE_SOUND_LOG=1: a line for each buffer cut short, a sound that had not played to its end stopped, given new data,
+// moved, started again or released by the title; its caller's return address, how far it had played, how many voices
+// were playing
+static bool SoundLog() {
+    static const bool on = [] {
+        const char* v = std::getenv("XBE_SOUND_LOG");
+        return v && *v && *v != '0';
+    }();
+    return on;
+}
+static void LogCut(const Voice& v, const char* how, uint32_t ret) {
+    if (!SoundLog() || !v.playing || v.stream || v.looping || v.paused) return;
+    uint32_t end = FramesOf(v, v.play_len);
+    if (!end || v.pos <= 0) return;
+    double rate = double(v.freq ? v.freq : v.rate);
+    int playing = 0;
+    for (auto& [obj, o] : g_voices) playing += !o.stream && o.playing && !o.paused;
+    LOGR("dsound: cut by %s from %08X: buffer %08X data %08X, played %.0f of %.0f ms, %d buffers playing", how, ret,
+         v.obj, v.data, v.pos * 1000.0 / rate, end * 1000.0 / rate, playing);
+}
+
 #define BUFFER(name, nargs)                                 \
     static uint32_t buf_##name(Voice& v, const Args& a);    \
     HLE_STDCALL(IDirectSoundBuffer_##name, nargs) {         \
@@ -1185,6 +1207,7 @@ static void SetSource(Voice& v, uint32_t source) {
 
 BUFFER(Release, 1) {
     if (--v.refs > 0) return uint32_t(v.refs);
+    LogCut(v, "release", R32(a.ctx.esp));
     if (v.owned) mem::FreeContiguous(v.owned);
     uint32_t obj = v.obj;
     g_voices.erase(obj);
@@ -1193,6 +1216,7 @@ BUFFER(Release, 1) {
 }
 BUFFER(Unlock, 5) { return 0; }
 BUFFER(SetBufferData, 3) {
+    LogCut(v, a[1] == v.data && a[2] == v.bytes ? "same data" : "new data", R32(a.ctx.esp));
     if (a[1] == v.data && a[2] == v.bytes) return 0;
     // the library frees its own memory, and makes it again for a size with no data
     if (v.owned && v.owned != a[1]) {
@@ -1208,6 +1232,7 @@ BUFFER(SetBufferData, 3) {
     return 0;
 }
 BUFFER(Play, 4) {
+    if (a[3] & 2) LogCut(v, "play from start", R32(a.ctx.esp));
     v.has_gain = false;  // a new sound does not ramp from the last one's levels
     v.playing = true;
     v.looping = a[3] & 1;
@@ -1216,11 +1241,13 @@ BUFFER(Play, 4) {
     return 0;
 }
 BUFFER(Stop, 1) {
+    LogCut(v, "stop", R32(a.ctx.esp));
     v.playing = false;
     return 0;
 }
 // (this, time low, time high, flags): stops now, the release envelope is not reproduced
 BUFFER(StopEx, 4) {
+    LogCut(v, "stopex", R32(a.ctx.esp));
     v.playing = false;
     return 0;
 }
@@ -1259,6 +1286,7 @@ BUFFER(GetCurrentPosition, 3) {
     return 0;
 }
 BUFFER(SetCurrentPosition, 2) {
+    LogCut(v, "position", R32(a.ctx.esp));
     v.pos = FramesOf(v, a[1]);
     return 0;
 }

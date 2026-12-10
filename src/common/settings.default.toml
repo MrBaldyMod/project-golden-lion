@@ -36,6 +36,7 @@ texture_dump_format = 0
 
 audio_output = 0               # 0 auto, 1 stereo, 2 surround, 3 mono
 master_volume = 100            # percent, everything the game plays
+gunfire_tails = true           # other soldiers' shots don't cut off your gunshots still sounding; false: as on the console
 join_ip = ""                   # system link: a host past the local network to look for as well
 
 # Keyboard and mouse controls. Each action takes a list of keys, any of which does it; [] leaves it unbound.
