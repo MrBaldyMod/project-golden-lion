@@ -166,12 +166,15 @@ How the player controller tests a line against the level (`0x61BDF`), and what t
 **Hit hooks (confirmed).** The `0x69100` override brackets the game's handler (`blood::HitBegin`/`HitEnd`). The
 `0x2E850` override hands event 43's record to `blood::ScriptEvent` during the hit.
 
-**Textures (confirmed).** PNGs in `resources\blood\wall\` and `resources\blood\ground\` (up to 8 each; ground splats
-use the wall ones if there are none), found beside the exe or up to 5 folders above it. They are loaded with WIC,
-scaled to powers of two, given a mip chain (each level a 2x2 box weighted by alpha, so clear pixels don't darken the
-edges), swizzled and placed after a texture header in the game's shape format in contiguous memory: `+0` format
-`0x7D` (32-bit ARGB), `+4/+6` width and height, `+0xC` flags (`0x2000` swizzled; the mip count less one in bits
-28-31), the pixels from `+0x10`.
+**Textures (confirmed).** PNGs in `resources\blood\wall\` and `resources\blood\ground\` (up to 8 each; a kind with
+none uses the other's), found beside the exe or up to 5 folders above it. They are loaded with WIC, scaled to powers
+of two (at most 512), given a mip chain (each level a 2x2 box weighted by alpha, so clear pixels don't darken the
+edges), compressed to DXT5 and placed after a texture header in the game's shape format in contiguous memory: `+0`
+format `0x62` (DXT5; `0x4A8E0` maps the shape formats `0x60`/`0x61`/`0x62` to D3D DXT1/3/5, `0x7D` is 32-bit ARGB),
+`+4/+6` width and height, `+0xC` flags (`0x2000` native layout, swizzled for ARGB, set by `0x4AD10` itself for DXT;
+the mip count less one in bits 28-31), the pixels from `+0x10`. Contiguous memory is short in play: as 32-bit ARGB
+(1365 KB a 512x512 texture) only 4 fit (Omaha, 2026-12-09); DXT5 takes 341 KB. Wall and ground textures are loaded
+in turn so a shortfall leaves both kinds some.
 
 **Bins (confirmed).** One bin per texture, each a copy of the game's last bin with its material (`+0x28`) rebuilt by
 `0x4AD10` (thiscall on the material, the texture header). The copy's material must not own the original's texture
