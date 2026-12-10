@@ -1,0 +1,239 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Project Golden Lion",
+  "repo": "MrBaldyMod/project-golden-lion",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of Medal of Honor: Frontline for the original Xbox, USA release: its disc image (.iso), or its folder with default.xbe.",
+      "help": "A full disc dump and an XISO both work. Other regions are a different release and will most likely crash.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
+      "check": { "file": "default.xbe", "xdvdfs": "default.xbe" },
+      "dumps": [
+        { "name": "USA", "size": 7825162240, "crc32": "435dd983" }
+      ]
+    }
+  ],
+  "start": {
+    "program": ["MOHF.exe"],
+    "args": ["--game={input:game}"]
+  },
+  "prepare": {
+    "program": ["MOHF.exe"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Compiling the game's code for your PC",
+    "done": ["{install}/MOHF.dll", "{install}/MOHF_built.txt"]
+  },
+  "saves": [
+    "{install}/hdd/E/UDATA",
+    "{install}/hdd/last_save.txt",
+    "{install}/settings.toml"
+  ],
+  "config": [
+    {
+      "id": "main",
+      "format": "toml",
+      "file": [{ "path": "{install}/settings.toml" }]
+    }
+  ],
+  "groups": [
+    { "id": "Advanced", "advanced": true }
+  ],
+  "settings": [
+    {
+      "id": "display_mode", "label": "Window", "group": "Display",
+      "help": "Borderless fills your screen and lets you switch apps quickly. Fullscreen gives the game the screen to itself.",
+      "choices": [
+        { "label": "Borderless", "set": { "display_mode": "\"borderless\"" } },
+        { "label": "Fullscreen", "set": { "display_mode": "\"fullscreen\"" } },
+        { "label": "Windowed", "set": { "display_mode": "\"windowed\"" } }
+      ],
+      "defaults": { "display_mode": "\"borderless\"" }
+    },
+    {
+      "id": "fps_cap", "label": "Frame rate", "group": "Display",
+      "help": "The most frames a second in play. Animations, timers and weapons keep their speed at any rate. Main menu stays at 60.",
+      "choices": [
+        { "label": "30", "set": { "fps_cap": "30" } },
+        { "label": "60", "set": { "fps_cap": "60" } },
+        { "label": "90", "set": { "fps_cap": "90" } },
+        { "label": "120", "set": { "fps_cap": "120" } },
+        { "label": "144", "set": { "fps_cap": "144" } },
+        { "label": "165", "set": { "fps_cap": "165" } },
+        { "label": "240", "set": { "fps_cap": "240" } },
+        { "label": "Unlocked", "set": { "fps_cap": "0" } }
+      ],
+      "defaults": { "fps_cap": "60" }
+    },
+    {
+      "id": "vsync", "label": "V-Sync", "group": "Display",
+      "help": "Waits for the screen's refresh, so the picture doesn't tear.",
+      "choices": [
+        { "label": "On", "set": { "vsync": "true" } },
+        { "label": "Off", "set": { "vsync": "false" } }
+      ],
+      "defaults": { "vsync": "true" }
+    },
+    {
+      "id": "widescreen", "label": "Aspect ratio", "group": "Display",
+      "help": "16:9 shows a wider view in play at the same height, nothing stretched. Menus and movies stay 4:3.",
+      "choices": [
+        { "label": "16:9", "set": { "widescreen": "true" } },
+        { "label": "4:3", "set": { "widescreen": "false" } }
+      ],
+      "defaults": { "widescreen": "true" }
+    },
+    {
+      "id": "hud_edges", "label": "HUD position", "group": "Display",
+      "help": "Where the compass and ammo sit in 16:9.",
+      "choices": [
+        { "label": "Screen edges", "set": { "hud_edges": "true" } },
+        { "label": "Middle 4:3", "set": { "hud_edges": "false" } }
+      ],
+      "defaults": { "hud_edges": "true", "widescreen": "true" },
+      "when": { "widescreen": "true" }
+    },
+    {
+      "id": "fov", "label": "Field of view", "group": "Display",
+      "help": "Horizontal degrees in play. 70 is the game's own. Aiming and scopes zoom in from it.",
+      "slider": { "key": "fov", "min": 60, "max": 120, "step": 5, "format": "%.0f" },
+      "defaults": { "fov": "70" }
+    },
+    {
+      "id": "render_percent", "label": "Render resolution", "group": "Display",
+      "help": "The 3D picture's size, in percent of your screen's height. Above 100 is smoother but costs more GPU time.",
+      "slider": { "key": "render_percent", "min": 50, "max": 200, "step": 10, "format": "%.0f" },
+      "defaults": { "render_percent": "100" }
+    },
+    {
+      "id": "anisotropic_filtering", "label": "Texture filtering", "group": "Display",
+      "help": "Keeps textures sharp at shallow angles.",
+      "choices": [
+        { "label": "Game's own", "set": { "anisotropic_filtering": "0" } },
+        { "label": "2x", "set": { "anisotropic_filtering": "2" } },
+        { "label": "4x", "set": { "anisotropic_filtering": "4" } },
+        { "label": "8x", "set": { "anisotropic_filtering": "8" } },
+        { "label": "16x", "set": { "anisotropic_filtering": "16" } }
+      ],
+      "defaults": { "anisotropic_filtering": "0" }
+    },
+    {
+      "id": "show_fps", "label": "FPS counter", "group": "Display",
+      "help": "The frame rate and frame time in a corner of the screen.",
+      "choices": [
+        { "label": "Off", "set": { "show_fps": "false" } },
+        { "label": "On", "set": { "show_fps": "true" } }
+      ],
+      "defaults": { "show_fps": "false" }
+    },
+    {
+      "id": "blood", "label": "Blood", "group": "Graphics",
+      "help": "Blood on walls and the ground near soldiers hit by bullets. Off keeps the original look.",
+      "choices": [
+        { "label": "Off", "set": { "blood": "false" } },
+        { "label": "On", "set": { "blood": "true" } }
+      ],
+      "defaults": { "blood": "false" }
+    },
+    {
+      "id": "corpses", "label": "Bodies", "group": "Graphics",
+      "help": "Stay keeps fallen soldiers where they fell, with their guns. Fade is the original look.",
+      "choices": [
+        { "label": "Fade", "set": { "corpses": "false" } },
+        { "label": "Stay", "set": { "corpses": "true" } }
+      ],
+      "defaults": { "corpses": "false" }
+    },
+    {
+      "id": "max_decals", "label": "Bullet holes", "group": "Graphics",
+      "help": "How many bullet holes stay before the oldest goes. 512 is the game's own.",
+      "choices": [
+        { "label": "512", "set": { "max_decals": "512" } },
+        { "label": "1024", "set": { "max_decals": "1024" } },
+        { "label": "2048", "set": { "max_decals": "2048" } },
+        { "label": "4096", "set": { "max_decals": "4096" } }
+      ],
+      "defaults": { "max_decals": "512" }
+    },
+    {
+      "id": "master_volume", "label": "Volume", "group": "Sound",
+      "help": "Everything the game plays.",
+      "slider": { "key": "master_volume", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "master_volume": "100" }
+    },
+    {
+      "id": "gunfire_tails", "label": "Full gunshots", "group": "Sound",
+      "help": "Your gunshots play to the end. Off: other soldiers' shots cut them off in busy fights, as on the console.",
+      "choices": [
+        { "label": "On", "set": { "gunfire_tails": "true" } },
+        { "label": "Off", "set": { "gunfire_tails": "false" } }
+      ],
+      "defaults": { "gunfire_tails": "true" }
+    },
+    {
+      "id": "sensitivity", "label": "Mouse sensitivity", "group": "Controls",
+      "slider": { "key": "mouse/sensitivity", "min": 0.1, "max": 5, "step": 0.05, "format": "%.2f" },
+      "defaults": { "mouse/sensitivity": "1.0" }
+    },
+    {
+      "id": "zoom_sensitivity", "label": "Aiming sensitivity", "group": "Controls",
+      "help": "Mouse speed while aiming: 0 slows it as much as the game slows a stick, 1 doesn't slow it.",
+      "slider": { "key": "mouse/zoom_sensitivity", "min": 0, "max": 1, "step": 0.05, "format": "%.2f" },
+      "defaults": { "mouse/zoom_sensitivity": "0.5" }
+    },
+    {
+      "id": "walk_speed", "label": "Walk speed", "group": "Controls",
+      "help": "Percent of full speed while the walk key (Left Shift) is held.",
+      "slider": { "key": "movement/walk_speed", "min": 10, "max": 90, "step": 5, "format": "%.0f" },
+      "defaults": { "movement/walk_speed": "50" }
+    },
+    {
+      "id": "skip_intros", "label": "Intro movies", "group": "General",
+      "help": "Skip goes straight to the main menu, without the EA logo, title and intro movies.",
+      "choices": [
+        { "label": "Play", "set": { "skip_intros": "false" } },
+        { "label": "Skip", "set": { "skip_intros": "true" } }
+      ],
+      "defaults": { "skip_intros": "false" }
+    },
+    {
+      "id": "auto_load", "label": "Load last game at launch", "group": "General",
+      "help": "Loads the game you last saved or loaded, so your progress is in the Mission Log right away. Off starts fresh, as on the console.",
+      "choices": [
+        { "label": "On", "set": { "auto_load": "true" } },
+        { "label": "Off", "set": { "auto_load": "false" } }
+      ],
+      "defaults": { "auto_load": "true" }
+    },
+    {
+      "id": "tv_safe_area", "label": "TV border", "group": "Advanced",
+      "help": "On keeps the console's 2.5% border for TVs around the menus and the HUD.",
+      "choices": [
+        { "label": "Off", "set": { "tv_safe_area": "false" } },
+        { "label": "On", "set": { "tv_safe_area": "true" } }
+      ],
+      "defaults": { "tv_safe_area": "false" }
+    },
+    {
+      "id": "async_shaders", "label": "Background shaders", "group": "Advanced",
+      "help": "Shaders new in play are made in the background, with no stutter; an object may be missing for a moment the first time. Off waits for them.",
+      "choices": [
+        { "label": "On", "set": { "async_shaders": "true" } },
+        { "label": "Off", "set": { "async_shaders": "false" } }
+      ],
+      "defaults": { "async_shaders": "true" }
+    }
+  ],
+  "folders": {
+    "saves": [{ "path": "{install}/hdd/E/UDATA" }],
+    "logs": [{ "path": "{install}/logs" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Saves", "help": "Your saved games.", "open": "saves" },
+    { "id": "logs", "label": "Logs", "help": "The game's log and the compile log, for a bug report.", "open": "logs" }
+  ],
+  "system": {
+    "windows": { "version": "10", "graphics": { "d3d12": "11_0" } }
+  }
+}
