@@ -71,6 +71,7 @@ whole screen).
 | Page | Setting | Key in settings.toml |
 |---|---|---|
 | Display | Display mode | `display_mode` |
+| | Render resolution (50, 75, 100, 125, 150, 200% of the output height, shown with the lines drawn; applies at once, the renderers remake their targets after the next present) | `render_percent` |
 | | Vertical sync | `vsync` |
 | | Frame rate limit (30, 60, 90, 120, 144, 165, 240, Unlocked; in play, menus held at 60: [frame_rate.md](frame_rate.md)) | `fps_cap` |
 | | FPS counter (On, Off; frames a second and frame time, `src/common/fps_display.cpp`) | `show_fps` |
