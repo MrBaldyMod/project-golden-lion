@@ -1,0 +1,20 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Medal of Honor: Frontline",
+  "wikidata": "Q2226763",
+  "system": "Xbox",
+  "type": "recomp",
+  "original": { "region": "USA" },
+  "project": "Project Golden Lion",
+  "status": "in-progress",
+  "started": "2026-12-06",
+  "targets": ["Windows"],
+  "toolchain": "Xboxxberecomp",
+  "approach": "Static recompilation of the XBE, D3D12 renderer",
+  "maintainers": [{ "name": "MrBaldy", "link": "https://github.com/MrBaldyMod" }],
+  "links": [{ "label": "Repository", "url": "https://github.com/MrBaldyMod/project-golden-lion" }],
+  "launchers": [{ "path": "MOHF.exe", "in": "release" }],
+  "help": ["Play testing"],
+  "tags": ["widescreen", "high-fps", "kbm"],
+  "notes": "Native Windows port with keyboard and mouse, widescreen, FOV and high frame rate options, quick save/load, and optional extras (blood, bodies that stay). No game files included."
+}
