@@ -1,7 +1,8 @@
 // The recompiled game code is built on the player's PC, so a release carries none of it: xbe_recomp translates each
 // xbe of GameInfo::images to C++, clang compiles that and lld links it into <exe>.dll beside the executables, all from
 // the compiler folder. The first start does this behind a progress window. Finished objects are kept, so a closed window
-// or a crash loses only the files in progress and the next start carries on.
+// or a crash loses only the files in progress and the next start carries on. With --prepare the same build runs
+// without the window, for a launcher's setup step, and reports on stdout.
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <string_view>
 #include <thread>
@@ -599,6 +601,22 @@ void DeleteCompiler() {
     else LOGR("Game code: compiler folder deleted");
 }
 
+// after a build under RecompLauncher: the build's own files (translated sources, objects), most of the space; the
+// tools stay, so the game can always be built again from the player's copy without a reinstall
+void DeleteWork() {
+    std::error_code ec;
+    fs::remove_all(CompilerDir() / "work", ec);
+    if (ec) LOGE("Game code: deleting the compiler's work folder failed: %s", ec.message().c_str());
+    else LOGR("Game code: compiler work folder deleted");
+}
+
+// RecompLauncher sets RECOMPLAUNCHER=1 for the game and its setup step
+bool FromLauncher() {
+    char value[8];
+    DWORD n = GetEnvironmentVariableA("RECOMPLAUNCHER", value, sizeof(value));
+    return n == 1 && value[0] == '1';
+}
+
 void CloseWindowWith(HWND hwnd, bool start) {
     g_start = start;
     if (g_progress.stage == Stage::Ready && g_delete_compiler) DeleteCompiler();
@@ -664,6 +682,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 CloseWindowWith(hwnd, false);  // failed or stopped; ready stays up for the player's pick
                 return 0;
             }
+            if (FromLauncher()) {  // started by RecompLauncher: no question, the build's files go and the game starts
+                DeleteWork();
+                CloseWindowWith(hwnd, true);
+                return 0;
+            }
             g_compiler_bytes = CompilerBytes();
             FlashWindow(hwnd, TRUE);
             return 0;
@@ -723,6 +746,67 @@ void ShowFailure() {
     MessageBoxW(nullptr, text.c_str(), kGame.title, MB_ICONERROR);
 }
 
+std::string Utf8(const std::wstring& text) {
+    int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(size_t(length), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), length, nullptr, nullptr);
+    return out;
+}
+
+// --prepare: the build with no window, "progress <0-1> <text>" lines on stdout as the stage or a percent changes. On a
+// failure the compile log's last lines, then the reason last: a launcher shows the step's last lines. Stopping the
+// process ends the build's processes (the job), and the next run carries on as after a closed window.
+bool BuildForLauncher(std::vector<Target>& targets) {
+    if (std::wstring blocker = Blocker(targets); !blocker.empty()) {
+        PrepareLine(Utf8(blocker));
+        return false;
+    }
+    SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);  // no sleep while it works
+    std::atomic<bool> finished{false};
+    bool ok = false;
+    std::thread worker([&] {
+        ok = Build(targets);
+        finished = true;
+    });
+    std::wstring last_text;
+    int last_percent = -1;
+    while (!finished) {
+        Stage stage = g_progress.stage;
+        float fraction = stage == Stage::Translating ? 0.02f
+                         : stage == Stage::Compiling ? 0.05f + 0.9f * Fraction()
+                                                     : 0.97f;
+        std::wstring text = StageText();
+        if (std::wstring left = TimeLeftText(); !left.empty()) text += L". " + left;
+        if (int percent = int(fraction * 100.0f); percent != last_percent || text != last_text) {
+            char number[16];
+            snprintf(number, sizeof(number), "%.2f", fraction);
+            PrepareLine(std::string("progress ") + number + " " + Utf8(text));
+            last_percent = percent;
+            last_text = text;
+        }
+        Sleep(500);
+    }
+    worker.join();
+    SetThreadExecutionState(ES_CONTINUOUS);
+    if (ok) {
+        PrepareLine("progress 0.99 Removing the build's temporary files");
+        DeleteWork();
+        PrepareLine("progress 1 The game is ready");
+        return true;
+    }
+    std::wstring tail = CompileLogTail();
+    for (size_t start = 0; start < tail.size();) {
+        size_t end = tail.find(L'\n', start);
+        if (end == std::wstring::npos) end = tail.size();
+        std::wstring line = tail.substr(start, end - start);
+        if (!line.empty() && line.back() == L'\r') line.pop_back();
+        if (!line.empty()) PrepareLine(Utf8(line));
+        start = end + 1;
+    }
+    PrepareLine(Utf8(L"Preparing the game failed. " + g_failure + L" The full details are in logs\\compile.log."));
+    return false;
+}
+
 // the build on its own thread, the window on this one; false when it failed, the player stopped it, or chose Exit
 bool BuildWithWindow(std::vector<Target>& targets) {
     if (std::wstring blocker = Blocker(targets); !blocker.empty()) {
@@ -759,9 +843,13 @@ bool PrepareGameCode(const GameFiles& game) {
     std::vector<Image> images = Images();
     std::vector<Target> stale = StaleTargets(game, images);
     for (const Target& target : stale) LOGR("Game code: building %ls.dll", target.image->exe.c_str());
-    bool built = stale.empty() || BuildWithWindow(stale);
+    bool built = stale.empty() || (Preparing() ? BuildForLauncher(stale) : BuildWithWindow(stale));
     ReleaseMutex(lock);
     CloseHandle(lock);
+    if (Preparing()) {  // built, not loaded: the game starts later on its own
+        if (built && stale.empty()) PrepareLine("progress 1 Already built");
+        return built;
+    }
     if (!built) return false;
     for (const Image& image : images)
         if (image.xbe == IMAGE_XBE && dispatch::Load(CodeDll(image))) return true;

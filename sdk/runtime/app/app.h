@@ -68,6 +68,10 @@ std::string Sha1(const std::vector<uint8_t>& data);  // lower case hex
 // loaded; false after telling the player why the game cannot start, or when they chose not to start it yet
 bool PrepareGameCode(const GameFiles& game);
 int Instance();  // --instance N on the command line, 0 without: a second copy on this PC for system link tests
+// --prepare on the command line: build the game code without a window, report on stdout and exit (a launcher's setup
+// step, RecompLauncher's prepare); nothing asks the player anything
+bool Preparing();
+void PrepareLine(const std::string& line);  // one UTF-8 line on stdout, "progress 0.4 Text" or "wrong-input game ..."
 void* Window();  // HWND
 // boot splash: GameInfo::splash .bmp or .png beside the exe, up before the game window
 bool OpenSplash();        // window thread, at launch; false without one, and the game window opens at once
