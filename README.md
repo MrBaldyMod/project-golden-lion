@@ -29,6 +29,7 @@ Unofficial native PC port of Medal of Honor: Frontline for the OG Xbox, using XB
 ### Graphics
 - **More bullet holes** - Keep up to 4096 bullet holes (up to 16384 if input in `settings.toml`) before the oldest disappear (512 is the game's default), with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.
 - **Blood** - Soldiers hit by bullets leave blood on the wall behind them and on the ground nearby. Splats are cut to the edges of the surface they land on. Fatal headshots give a cloud of blood. Off by default, to keep the original look. Turn it on in PC Options > Display; `settings.toml` contains its parameters, `blood_cloud.toml` controls the cloud's look. Splat textures are PNGs in `resources\blood\`.
+  - **Your own splat textures** - Put PNGs in `resources\blood\wall\` and `resources\blood\ground\` (beside the exe), up to 8 per folder; each splat picks one at random. Use square images with a transparent background, 512x512 at most (sides of 512, 256 or 128). Splats aren't lit in game, so the image sets their brightness, and they're turned at random angles. Restart the game to see changes; a quick save made earlier brings back the old textures.
 
 ### Performance
 - **No shader stutter** - Shaders are saved to a cache in `shadercache\` beside the exe, so each one is only compiled once. Shaders that first appear in play are compiled in the background instead of stopping the game (`async_shaders` in `settings.toml`).
