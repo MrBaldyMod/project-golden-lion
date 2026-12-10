@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <cwchar>
 #include <thread>
 
@@ -191,6 +192,23 @@ int Instance() {
     return n;
 }
 
+bool Preparing() {
+    static const bool on = [] {
+        for (int i = 1; __wargv && i < __argc; i++)  // the CRT's split command line (wWinMain)
+            if (std::wcscmp(__wargv[i], L"--prepare") == 0) return true;
+        return false;
+    }();
+    return on;
+}
+
+void PrepareLine(const std::string& line) {
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!out || out == INVALID_HANDLE_VALUE) return;  // started without a console or pipe
+    std::string text = line + "\n";
+    DWORD written = 0;
+    WriteFile(out, text.data(), DWORD(text.size()), &written, nullptr);
+}
+
 void* Window() { return g_hwnd; }
 
 std::recursive_mutex& UiLock() {
@@ -272,6 +290,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     bool relaunched = std::wcsstr(GetCommandLineW(), L"--relaunched") != nullptr;
     std::string log = app::kGame.log;
     if (app::Instance() > 1) log += "-" + std::to_string(app::Instance());
+    if (app::Preparing()) log += "-prepare";  // the setup step keeps the last game's log
     logx::Init((app::ExeDir() / "logs").string(), log, relaunched);
     app::Load();
     if (app::kGame.init) app::kGame.init();
@@ -280,6 +299,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     app::GameFiles game;
     if (!app::FindGame(game)) return 1;
+    if (app::Preparing()) {  // the game code built (or already current), no window, no game
+        bool ok = app::PrepareGameCode(game);
+        logx::Flush();
+        return ok ? 0 : 1;
+    }
     if (!app::PrepareGameCode(game)) return 1;
 
     bool splash = app::OpenSplash(), handover = app::StartHandover();

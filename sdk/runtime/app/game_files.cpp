@@ -1,5 +1,6 @@
 // The game in assets: its files, or a disc image (.iso) with this executable's xbe on it. The xbe must be the one
-// this executable was recompiled from; another release's would run its own data under this code.
+// this executable was recompiled from; another release's would run its own data under this code. --game=<path> names
+// the disc image or folder instead.
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -9,6 +10,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cwctype>
 #include <fstream>
 #include <string_view>
@@ -37,6 +39,32 @@ fs::path FindAssets() {
         dir = dir.parent_path();
     }
     return {};
+}
+
+// --game=<path> or --game <path>: the game's disc image (.iso) or its folder, in place of assets (from a launcher)
+fs::path GameArgument() {
+    for (int i = 1; __wargv && i < __argc; i++) {  // the CRT's split command line (wWinMain)
+        std::wstring_view arg = __wargv[i];
+        if (arg.starts_with(L"--game=")) return fs::path(arg.substr(7));
+        if (arg == L"--game" && i + 1 < __argc) return fs::path(__wargv[i + 1]);
+    }
+    return {};
+}
+
+std::wstring Wide(std::string_view text) { return std::wstring(text.begin(), text.end()); }  // ASCII only
+
+std::string Utf8(const std::wstring& text) {
+    int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(size_t(length), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), length, nullptr, nullptr);
+    return out;
+}
+
+// what is wrong with the game, for the player: a message box, or under --prepare a line on stdout, as wrong-input
+// for the copy --game named so a launcher asks for it again
+void Tell(const std::wstring& text, bool picked) {
+    if (Preparing()) PrepareLine((picked ? "wrong-input game " : "") + Utf8(text));
+    else MessageBoxW(nullptr, text.c_str(), kGame.short_title, MB_ICONERROR);
 }
 
 // the xbe this executable was recompiled from, or another release of it with its own config
@@ -71,16 +99,26 @@ std::string Sha1(const std::vector<uint8_t>& data) {
 }
 
 bool FindGame(GameFiles& game) {
-    fs::path assets = FindAssets();
+    fs::path picked = GameArgument(), assets;
     std::vector<fs::path> isos;
     std::error_code ec;
-    if (!assets.empty())
+    if (!picked.empty()) {
+        // a folder is read as assets is; a disc image alone, with its folder as the game's folder as in assets
+        if (fs::is_directory(picked, ec)) {
+            assets = picked;
+        } else if (fs::is_regular_file(picked, ec)) {
+            assets = picked.parent_path();
+            isos.push_back(picked);
+        }
+    } else if (assets = FindAssets(); !assets.empty()) {
         for (auto& e : fs::directory_iterator(assets, ec)) {
             std::wstring ext = e.path().extension().wstring();
             std::transform(ext.begin(), ext.end(), ext.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
             if (ext == L".iso" && e.is_regular_file(ec)) isos.push_back(e.path());
         }
+    }
     std::sort(isos.begin(), isos.end());
+    bool picked_image = !picked.empty() && !isos.empty();  // no extracted files looked for beside it
 
     // the first copy with this xbe wins, the extracted files before any image; another release is kept to offer
     GameFiles other;
@@ -104,7 +142,9 @@ bool FindGame(GameFiles& game) {
     };
 
     std::vector<uint8_t> xbe;
-    if (!assets.empty() && ReadHostFile(assets / IMAGE_XBE, xbe) && consider(assets, std::move(xbe), nullptr)) return true;
+    if (!assets.empty() && !picked_image && ReadHostFile(assets / IMAGE_XBE, xbe) &&
+        consider(assets, std::move(xbe), nullptr))
+        return true;
     for (const fs::path& iso : isos) {
         auto disc = std::make_unique<kernel::Disc>();
         std::string error;
@@ -120,7 +160,17 @@ bool FindGame(GameFiles& game) {
     }
 
     if (other_name.empty()) {
-        MessageBoxW(nullptr, kGame.missing, kGame.short_title, MB_ICONERROR);
+        if (picked.empty()) Tell(kGame.missing, false);
+        else
+            Tell(L"No " + Wide(IMAGE_XBE) + L" found in " + picked.wstring() +
+                     L". Pick the game's disc image (.iso), or its folder with " + Wide(IMAGE_XBE) + L" in it.",
+                 true);
+        return false;
+    }
+    if (Preparing()) {  // nobody to ask: another release is refused
+        Tell(other_name.filename().wstring() +
+                 L" is a different release of the game than this build was made from, and will most likely crash.",
+             !picked.empty());
         return false;
     }
     std::wstring text = other_name.filename().wstring() +

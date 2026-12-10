@@ -11,6 +11,7 @@
 #include <fstream>
 #include <mutex>
 #include <sstream>
+#include <string_view>
 
 #include <toml++/toml.hpp>
 
@@ -39,6 +40,16 @@ Renderer ParseRenderer(const toml::table& t, Renderer fallback) {
 
 std::filesystem::path File() { return ExeDir() / kGame.settings; }
 
+// RecompLauncher's Big Picture mode (RECOMPLAUNCHER_MODE=bigpicture, a controller on the couch): a windowed setting
+// runs borderless full screen instead, and the file keeps "windowed" for the desktop
+bool g_windowed_for_big_picture = false;
+
+bool BigPicture() {
+    char mode[32];
+    DWORD n = GetEnvironmentVariableA("RECOMPLAUNCHER_MODE", mode, sizeof(mode));
+    return n && n < sizeof(mode) && std::string_view(mode) == "bigpicture";
+}
+
 }  // namespace
 
 // Wine and Proton run Vulkan natively and Direct3D through a translation layer
@@ -63,6 +74,11 @@ void Load() {
     std::string mode = t["display_mode"].value_or(std::string(kModes[uint32_t(s.display_mode)]));
     for (uint32_t i = 0; i < 3; i++)
         if (mode == kModes[i]) s.display_mode = DisplayMode(i);
+    if (s.display_mode == DisplayMode::Windowed && BigPicture()) {
+        s.display_mode = DisplayMode::Borderless;
+        g_windowed_for_big_picture = true;
+        LOGR("Big Picture mode: borderless full screen in place of windowed");
+    }
     s.width = t["width"].value_or(s.width);
     s.height = t["height"].value_or(s.height);
     s.render_percent = t["render_percent"].value_or(s.render_percent);
@@ -88,7 +104,10 @@ namespace {
 
 toml::table Table() {
     const Settings& s = Get();
-    toml::table t{{"display_mode", kModes[uint32_t(s.display_mode)]},
+    // Big Picture's borderless stays a windowed setting, unless the player picked another mode since
+    DisplayMode saved =
+        g_windowed_for_big_picture && s.display_mode == DisplayMode::Borderless ? DisplayMode::Windowed : s.display_mode;
+    toml::table t{{"display_mode", kModes[uint32_t(saved)]},
                   {"width", int64_t(s.width)},
                   {"height", int64_t(s.height)},
                   {"render_percent", int64_t(s.render_percent)},
