@@ -59,7 +59,6 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 - Custom UI elements
 - Custom lighting
 - Main menu reworks
-- More blood splat textures
 - Smoother frame pacing
 - Possible audio sliders?
 - Direct3D 11 and Vulkan compatibility
