@@ -1,6 +1,11 @@
 @echo off
 set "GAME_EXE=MOHF"
 cd /d "%~dp0"
+rem the version for the zip name: release.bat 0.5.2, or else the tag on the commit being packed (v0.5.2)
+set "VERSION=%~1"
+if not defined VERSION for /f "usebackq tokens=*" %%t in (`git describe --tags --exact-match 2^>nul`) do set "VERSION=%%t"
+if not defined VERSION (echo Give the version: release.bat 0.5.2, or tag this commit vX.Y.Z first. & exit /b 1)
+if /i "%VERSION:~0,1%"=="v" set "VERSION=%VERSION:~1%"
 set "OUT=out\build\release"
 rem the Visual C++ runtime beside the executable, so a fresh Windows install needs nothing more
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -15,7 +20,9 @@ rem the configure step writes where the SDK is
 if not exist "%OUT%\sdk_dir.txt" cmake --preset release >nul || exit /b 1
 if not exist "%OUT%\sdk_dir.txt" echo %OUT%\sdk_dir.txt was not written, update the SDK. && exit /b 1
 set /p SDK=<out\build\release\sdk_dir.txt
-del /q "%GAME_EXE%.zip" 2>nul
+rem the version, system and processor in the name: RecompLauncher picks the download for a PC by them
+set "ZIP=%GAME_EXE%-v%VERSION%-Windows-x64.zip"
+del /q "%ZIP%" 2>nul
 rem an empty assets folder beside the exe, where the game (files or .iso) goes
 rd /s /q "%OUT%\release" 2>nul
 mkdir "%OUT%\release\assets"
@@ -27,4 +34,5 @@ rem the art the game loads beside the exe (blood textures), if the resources fol
 set "RES="
 if exist resources\ set "RES=.\resources"
 rem the compiler folder without its work folder: no game code goes in the zip, the first start builds it
-7z a "%GAME_EXE%.zip" ".\%OUT%\%GAME_EXE%.exe" %RES% ".\%OUT%\release\assets" ".\%OUT%\compiler" ".\%OUT%\dxcompiler.dll" ".\%OUT%\dxil.dll" .\README.md "%SDK%\THIRD_PARTY.txt" "%VCRUNTIME%\msvcp140.dll" "%VCRUNTIME%\vcruntime140.dll" "%VCRUNTIME%\vcruntime140_1.dll" -xr!work
+rem recomplauncher.json at the top beside the exe: RecompLauncher sets the game up and starts it from it
+7z a "%ZIP%" ".\%OUT%\%GAME_EXE%.exe" .\recomplauncher.json %RES% ".\%OUT%\release\assets" ".\%OUT%\compiler" ".\%OUT%\dxcompiler.dll" ".\%OUT%\dxil.dll" .\README.md "%SDK%\THIRD_PARTY.txt" "%VCRUNTIME%\msvcp140.dll" "%VCRUNTIME%\vcruntime140.dll" "%VCRUNTIME%\vcruntime140_1.dll" -xr!work
