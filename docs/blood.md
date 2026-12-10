@@ -188,7 +188,7 @@ start if the setting changed (confirmed).
 **Wall splats (confirmed).** A line from the body contact along the bullet's path (jittered within a 4° cone) for
 4 m. The splat goes on the first surface the bullet would stop at: shoot-through surfaces are passed (the line goes
 on 2 cm past each, up to 8). Water stops the line with no splat. The surface must be wall-like (normal |z| < 0.7)
-and face the shot. Size 0.6 m x `blood_size_min`-`blood_size_max` (default 90-175%, picked evenly), random turn,
+and face the shot. Size 0.6 m x `blood_size_min`-`blood_size_max` (default 50-150%, picked evenly), random turn,
 0.01 m off the wall.
 
 **Ground splats (confirmed).** A random point within 0.5 m of a centre 0.3 m on along the bullet's horizontal path,
