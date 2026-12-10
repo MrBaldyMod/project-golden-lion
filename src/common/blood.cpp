@@ -21,8 +21,9 @@
 //
 // The splats are decals of our own: a bin per texture, copied from the game's last bin (vtable 0x12FF98: Link
 // 0x45260 at +0xC, HasDecals 0x452F0 at +0x10; +4/+8 siblings, +0x1C count, +0x20 the first decal) with its material
-// (+0x28) rebuilt by 0x4AD10 from a texture header in the game's own shape format: +0 the format (0x7D, 32-bit ARGB),
-// +4/+6 width and height, +0xC flags (0x2000 swizzled, the mip count less one in bits 28-31), the pixels from +0x10.
+// (+0x28) rebuilt by 0x4AD10 from a texture header in the game's own shape format: +0 the format (0x62 DXT5; 0x7D is
+// 32-bit ARGB), +4/+6 width and height, +0xC flags (0x2000 native layout, the mip count less one in bits 28-31), the
+// pixels from +0x10.
 // The bins are linked after Init as children of the manager's scene node (manager +0x24, children at +0x30), which the
 // scene walk (0x71920) draws through Link.
 #include "blood.h"
@@ -205,19 +206,124 @@ fs::path ResourceDir() {
     return {};
 }
 
-uint32_t Swizzle(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
-    uint32_t r = 0, bit = 1;
-    for (uint32_t m = 1; m < w || m < h; m <<= 1) {
-        if (m < w) {
-            if (x & m) r |= bit;
-            bit <<= 1;
+// ---- DXT5 ----
+// The splat textures are DXT5 (a quarter of 32-bit ARGB's memory): 16 bytes a 4x4 block, alpha first (two 8-bit
+// ends, 3-bit indices), then colour (two RGB565 ends, 2-bit indices), blocks in rows, not swizzled.
+
+uint16_t To565(const float c[3]) {  // c: R G B, 0..255
+    auto q = [](float v, int bits) {
+        int m = (1 << bits) - 1;
+        return uint16_t(std::clamp(int(v / 255.0f * m + 0.5f), 0, m));
+    };
+    return uint16_t(q(c[0], 5) << 11 | q(c[1], 6) << 5 | q(c[2], 5));
+}
+void From565(uint16_t v, float c[3]) {
+    int r = v >> 11, g = (v >> 5) & 63, b = v & 31;
+    c[0] = float((r << 3) | (r >> 2));
+    c[1] = float((g << 2) | (g >> 4));
+    c[2] = float((b << 3) | (b >> 2));
+}
+
+// one block from 16 BGRA texels (row major)
+void EncodeBlock(const uint8_t (*t)[4], uint8_t* out) {
+    // alpha: ends the block's min and max, eight steps between
+    uint8_t amin = 255, amax = 0;
+    for (int i = 0; i < 16; i++) amin = std::min(amin, t[i][3]), amax = std::max(amax, t[i][3]);
+    out[0] = amax;
+    out[1] = amin;
+    float apal[8];
+    apal[0] = amax;
+    apal[1] = amin;
+    for (int i = 1; i < 7; i++) apal[i + 1] = ((7 - i) * float(amax) + i * float(amin)) / 7.0f;
+    uint64_t abits = 0;
+    for (int i = 0; i < 16; i++) {
+        int best = 0;
+        float bd = 1e9f;
+        for (int k = 0; k < 8; k++) {
+            float d = std::fabs(apal[k] - t[i][3]);
+            if (d < bd) bd = d, best = k;
         }
-        if (m < h) {
-            if (y & m) r |= bit;
-            bit <<= 1;
-        }
+        abits |= uint64_t(best) << (3 * i);
     }
-    return r;
+    for (int i = 0; i < 6; i++) out[2 + i] = uint8_t(abits >> (8 * i));
+
+    // colour: the texels that show (else all), their main axis, the ends their extremes along it
+    float px[16][3];
+    bool use[16];
+    int n = 0;
+    for (int i = 0; i < 16; i++) {
+        px[i][0] = t[i][2], px[i][1] = t[i][1], px[i][2] = t[i][0];
+        use[i] = t[i][3] >= 8;
+        n += use[i];
+    }
+    if (!n) std::fill(use, use + 16, true), n = 16;
+    float mean[3] = {};
+    for (int i = 0; i < 16; i++)
+        if (use[i])
+            for (int k = 0; k < 3; k++) mean[k] += px[i][k] / n;
+    float cov[6] = {};  // rr rg rb gg gb bb
+    for (int i = 0; i < 16; i++) {
+        if (!use[i]) continue;
+        float d[3] = {px[i][0] - mean[0], px[i][1] - mean[1], px[i][2] - mean[2]};
+        cov[0] += d[0] * d[0], cov[1] += d[0] * d[1], cov[2] += d[0] * d[2];
+        cov[3] += d[1] * d[1], cov[4] += d[1] * d[2], cov[5] += d[2] * d[2];
+    }
+    float axis[3] = {1, 1, 1};
+    for (int it = 0; it < 8; it++) {
+        float v[3] = {cov[0] * axis[0] + cov[1] * axis[1] + cov[2] * axis[2],
+                      cov[1] * axis[0] + cov[3] * axis[1] + cov[4] * axis[2],
+                      cov[2] * axis[0] + cov[4] * axis[1] + cov[5] * axis[2]};
+        float l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (l < 1e-6f) break;
+        for (int k = 0; k < 3; k++) axis[k] = v[k] / l;
+    }
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i < 16; i++) {
+        if (!use[i]) continue;
+        float p = (px[i][0] - mean[0]) * axis[0] + (px[i][1] - mean[1]) * axis[1] + (px[i][2] - mean[2]) * axis[2];
+        lo = std::min(lo, p), hi = std::max(hi, p);
+    }
+    float e0[3], e1[3];
+    for (int k = 0; k < 3; k++) e0[k] = mean[k] + axis[k] * hi, e1[k] = mean[k] + axis[k] * lo;
+    uint16_t c0 = To565(e0), c1 = To565(e1);
+    std::memcpy(out + 8, &c0, 2);
+    std::memcpy(out + 10, &c1, 2);
+    float pal[4][3];
+    From565(c0, pal[0]);
+    From565(c1, pal[1]);
+    for (int k = 0; k < 3; k++) {
+        pal[2][k] = (2 * pal[0][k] + pal[1][k]) / 3.0f;
+        pal[3][k] = (pal[0][k] + 2 * pal[1][k]) / 3.0f;
+    }
+    uint32_t cbits = 0;
+    for (int i = 0; i < 16; i++) {
+        int best = 0;
+        float bd = 1e30f;
+        for (int k = 0; k < 4; k++) {
+            float d = 0;
+            for (int j = 0; j < 3; j++) d += (pal[k][j] - px[i][j]) * (pal[k][j] - px[i][j]);
+            if (d < bd) bd = d, best = k;
+        }
+        cbits |= uint32_t(best) << (2 * i);
+    }
+    std::memcpy(out + 12, &cbits, 4);
+}
+
+// a level (BGRA, w x h) as DXT5 blocks; edge blocks of a level under 4 texels repeat its last row and column
+std::vector<uint8_t> EncodeLevel(const std::vector<uint8_t>& px, uint32_t w, uint32_t h) {
+    uint32_t bw = std::max(1u, (w + 3) / 4), bh = std::max(1u, (h + 3) / 4);
+    std::vector<uint8_t> out(size_t(bw) * bh * 16);
+    uint8_t t[16][4];
+    for (uint32_t by = 0; by < bh; by++)
+        for (uint32_t bx = 0; bx < bw; bx++) {
+            for (uint32_t y = 0; y < 4; y++)
+                for (uint32_t x = 0; x < 4; x++) {
+                    uint32_t sx = std::min(w - 1, bx * 4 + x), sy = std::min(h - 1, by * 4 + y);
+                    std::memcpy(t[y * 4 + x], &px[(size_t(sy) * w + sx) * 4], 4);
+                }
+            EncodeBlock(t, &out[(size_t(by) * bw + bx) * 16]);
+        }
+    return out;
 }
 
 uint32_t Pow2Below(uint32_t v, uint32_t cap) {
@@ -226,7 +332,9 @@ uint32_t Pow2Below(uint32_t v, uint32_t cap) {
     return p;
 }
 
-// a PNG as BGRA with straight alpha, scaled to powers of two (at most 1024); empty if unreadable
+constexpr uint32_t kMaxSide = 512;  // larger PNGs are scaled down: 341 KB a texture at 512x512 with its mips
+
+// a PNG as BGRA with straight alpha, scaled to powers of two (at most kMaxSide); empty if unreadable
 std::vector<uint8_t> LoadImage(const fs::path& path, uint32_t& w, uint32_t& h) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     ComPtr<IWICImagingFactory> wic;
@@ -241,8 +349,8 @@ std::vector<uint8_t> LoadImage(const fs::path& path, uint32_t& w, uint32_t& h) {
     UINT fw = 0, fh = 0;
     if (SUCCEEDED(hr)) hr = frame->GetSize(&fw, &fh);
     if (FAILED(hr) || !fw || !fh) return {};
-    w = Pow2Below(fw, 1024);
-    h = Pow2Below(fh, 1024);
+    w = Pow2Below(fw, kMaxSide);
+    h = Pow2Below(fh, kMaxSide);
     ComPtr<IWICBitmapSource> src = frame;
     if (w != fw || h != fh) {
         ComPtr<IWICBitmapScaler> scaler;
@@ -288,7 +396,8 @@ std::vector<uint8_t> Half(const std::vector<uint8_t>& px, uint32_t w, uint32_t h
     return out;
 }
 
-// a texture header in the game's shape format, the swizzled mip chain after it, in contiguous memory
+// a texture header in the game's shape format, the DXT5 mip chain after it, in contiguous memory. Format 0x62 is
+// DXT5 (0x4A8E0 gives D3D format 0x0F for it; 0x60 DXT1, 0x61 DXT3), 0x2000 set as 0x4AD10 sets it for these.
 uint32_t MakeTexture(const fs::path& path) {
     uint32_t w = 0, h = 0;
     std::vector<uint8_t> px = LoadImage(path, w, h);
@@ -296,37 +405,38 @@ uint32_t MakeTexture(const fs::path& path) {
         LOGR("blood: can't read %s", path.string().c_str());
         return 0;
     }
-    std::vector<std::vector<uint8_t>> levels{px};
-    std::vector<std::pair<uint32_t, uint32_t>> dims{{w, h}};
-    while ((dims.back().first > 1 || dims.back().second > 1) && levels.size() < 16) {
+    std::vector<std::vector<uint8_t>> blocks;
+    uint32_t lw = w, lh = h;
+    for (;;) {
+        blocks.push_back(EncodeLevel(px, lw, lh));
+        if ((lw == 1 && lh == 1) || blocks.size() >= 16) break;
         uint32_t nw, nh;
-        levels.push_back(Half(levels.back(), dims.back().first, dims.back().second, nw, nh));
-        dims.push_back({nw, nh});
+        px = Half(px, lw, lh, nw, nh);
+        lw = nw, lh = nh;
     }
     uint32_t bytes = 0x10;
-    for (auto& l : levels) bytes += uint32_t(l.size());
+    for (auto& l : blocks) bytes += uint32_t(l.size());
     uint32_t va = mem::AllocContiguous(bytes, 0, 0xFFFFFFFF, 0x1000);
     if (!va) {
         LOGR("blood: no memory for %s (%u KB)", path.string().c_str(), bytes / 1024);
         return 0;
     }
-    ::kernel::W32(va, 0x7D);
+    ::kernel::W32(va, 0x62);
     uint16_t wh[2] = {uint16_t(w), uint16_t(h)};
     std::memcpy(::kernel::HostPtr(va + 4), wh, 4);
     ::kernel::W32(va + 8, 0);
-    ::kernel::W32(va + 0xC, 0x2000u | (uint32_t(levels.size() - 1) << 28));
+    ::kernel::W32(va + 0xC, 0x2000u | (uint32_t(blocks.size() - 1) << 28));
     uint8_t* out = static_cast<uint8_t*>(::kernel::HostPtr(va + 0x10));
-    for (size_t l = 0; l < levels.size(); l++) {
-        uint32_t lw = dims[l].first, lh = dims[l].second;
-        for (uint32_t y = 0; y < lh; y++)
-            for (uint32_t x = 0; x < lw; x++)
-                std::memcpy(out + size_t(Swizzle(x, y, lw, lh)) * 4, &levels[l][(size_t(y) * lw + x) * 4], 4);
-        out += levels[l].size();
+    for (auto& l : blocks) {
+        std::memcpy(out, l.data(), l.size());
+        out += l.size();
     }
-    LOGR("blood: %s, %ux%u, %zu levels, %u KB", path.filename().string().c_str(), w, h, levels.size(), bytes / 1024);
+    LOGR("blood: %s, %ux%u DXT5, %zu levels, %u KB", path.filename().string().c_str(), w, h, blocks.size(),
+         bytes / 1024);
     return va;
 }
 
+// up to kMaxTextures of each kind, a wall and a ground one in turn, so that short memory leaves both kinds some
 void LoadTextures() {
     g_loaded = true;
     fs::path dir = ResourceDir();
@@ -334,27 +444,34 @@ void LoadTextures() {
         LOGR("blood: no resources folder beside the exe or above it; no blood splats");
         return;
     }
+    std::vector<fs::path> files[kKinds];
     for (int kind = 0; kind < kKinds; kind++) {
-        fs::path sub = dir / "blood" / kKindDir[kind];
-        std::vector<fs::path> files;
         std::error_code ec;
-        for (auto& e : fs::directory_iterator(sub, ec)) {
+        for (auto& e : fs::directory_iterator(dir / "blood" / kKindDir[kind], ec)) {
             std::wstring ext = e.path().extension().wstring();
             std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
-            if (e.is_regular_file() && ext == L".png") files.push_back(e.path());
+            if (e.is_regular_file() && ext == L".png") files[kind].push_back(e.path());
         }
-        std::sort(files.begin(), files.end());
-        if (files.size() > kMaxTextures) files.resize(kMaxTextures);
-        size_t n = 0;
-        for (auto& f : files)
-            if (uint32_t t = MakeTexture(f)) {
-                g_textures.push_back(t);
-                g_kinds.push_back(kind);
-                n++;
-            }
-        LOGR("blood: %zu %s textures from %s%s", n, kKindDir[kind], sub.string().c_str(),
-             !n && kind == kGround ? " (ground splats use the wall textures)" : "");
+        std::sort(files[kind].begin(), files[kind].end());
+        if (files[kind].size() > kMaxTextures) {
+            LOGR("blood: %zu %s textures, only the first %u are used", files[kind].size(), kKindDir[kind],
+                 kMaxTextures);
+            files[kind].resize(kMaxTextures);
+        }
     }
+    size_t n[kKinds] = {};
+    for (size_t i = 0; i < kMaxTextures; i++)
+        for (int kind = 0; kind < kKinds; kind++)
+            if (i < files[kind].size())
+                if (uint32_t t = MakeTexture(files[kind][i])) {
+                    g_textures.push_back(t);
+                    g_kinds.push_back(kind);
+                    n[kind]++;
+                }
+    for (int kind = 0; kind < kKinds; kind++)
+        LOGR("blood: %zu %s textures from %s%s", n[kind], kKindDir[kind], (dir / "blood" / kKindDir[kind]).string().c_str(),
+             !n[kind] ? kind == kGround ? " (ground splats use the wall textures)" : " (wall splats use the ground textures)"
+                      : "");
 }
 
 // ---- our bins ----
