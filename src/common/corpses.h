@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 
 struct X86Context;
 namespace snapshot {
@@ -47,6 +48,15 @@ void PoolReady();
 // the level's teardown begins (0x44A50): the bodies are freed before it, as their soldiers would have been
 void LevelEnd(X86Context& ctx);
 uint32_t Count();
+
+#if MOHF_DEV
+// the weapons bodies keep, for the dev build's scene check
+struct DevGun {
+    uint32_t soldier, weapon;
+    bool held;
+};
+void DevGuns(std::vector<DevGun>& out);
+#endif
 
 void SaveState(snapshot::Writer& w);
 void RestoreState(snapshot::Reader& r);

@@ -40,7 +40,12 @@ Killed soldiers, friend or foe, stay where they fell instead of fading away (`co
   (0x7C0 bytes each, a pool of 50). Inline spheres (CVolSphere, vtable `0x12DE98`, radius `+0xC`, centre `+0x10`):
   `+0x4610`/`+0x4630` (0.25 m; bounding volume 2, which nothing in the game asks for), `+0x4650`/`+0x4670` (1 m
   round 0.9 m up; volume 3). The shadow's draw (`0x498A0`) copies the owner's world volume 3 as a 0x50-byte box
-  (`0x89ED0`) each draw, so volume 3 is left alone. The local box is no fixed size: `CAnimObject::Draw` (`0x55B50`)
+  (`0x89ED0`) each draw, so volume 3 is left alone.
+- Shadows: each soldier's shadow (`+0x46C0`, vtable `0x1305E4`; on byte `+0x60`, read by slot 2 `0x49860`) queues
+  itself while drawn (`0x498A0`, slot 1, from the soldier's draw at `0x690EF`) in the shadow casters' list: the
+  scene's `+0x68` (draw context `+0x104`; data `+0`, count `+8`, room `+0xC`), 20 entries (0x50 bytes) made by the
+  scene's init (`0x73B70`). The append has no bound, and the world's shadows (`0x6FC00` -> `0x40D20`) draw the list.
+  The console never has more than 20 soldiers in view. The local box is no fixed size: `CAnimObject::Draw` (`0x55B50`)
   ends with vtable `+0x128` (`0x58DD0`), which sets its extents from the pose (`0x8A030`, a CVolBox setter writing
   `+4..+0x4F`), so whatever `+0x22F0` points at must be a box. Boxes come from a pool of 450 (`0x186118`, 0x50
   bytes, a vtable and no pointers).
@@ -78,7 +83,10 @@ Killed soldiers, friend or foe, stay where they fell instead of fading away (`co
 - `FadeOut` is skipped while `corpses` is on (the velocity is still zeroed); the soldier is noted as dying.
 - When a dying soldier is marked for destruction, the game takes it out of the scene as before, and the body goes on
   our list, drawn from the hook at `0x72BF9` (IsDrawEnabled, IsVisible and Draw through its own vtable, before the
-  shadows so its shadow blob stays).
+  shadows so its shadow blob stays). A body is drawn without its shadow (the on byte cleared for its draw) when the
+  shadow casters' list is full: bodies past it ran over the list's end into the next heap block (a scene collision
+  sweep entry there, then a crash in the scene's sort `0x72D90`, at 55+ bodies in a big fight). The living are drawn
+  before the bodies, so their shadows always have room.
 - Its `BSGO_Soldier::Destroy` does all but the clean-up and the pool: the active count, the German list, the script
   and the record go as before. In place of the clean-up: the doodad's CleanUp done by hand (`0x19490` is reached
   only by CleanUp's tail jump, so it is no function of its own in the recompile: its controller's deleting
