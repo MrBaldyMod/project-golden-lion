@@ -58,6 +58,11 @@ call = "MohfExclusionTicks"
 at = 0x99596  # weapon update: just fired, its refire timer set
 call = "MohfRefireTime"
 
+# by hand, docs/corpses.md: bodies that stay (src/common/corpses.cpp), drawn after the scene's nodes
+[[hook]]
+at = 0x72BF9  # scene draw: its nodes drawn, the world's shadows next; the draw context at esp + 0x10
+call = "MohfCorpsesDraw"
+
 [functions]
 0x12575C = ""  # by hand: XPP code reached only through the pointer at 0x1255CC (XPP_MemoryUnitType + 0x14)
 

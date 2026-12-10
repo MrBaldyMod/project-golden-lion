@@ -7,6 +7,7 @@
 
 #include "common/auto_load.h"
 #include "common/blood.h"
+#include "common/corpses.h"
 #include "common/decals.h"
 #include "common/fov.h"
 #include "common/frame_rate.h"
@@ -125,7 +126,8 @@ X86_FUNC(sub_000A8230) {
     framerate::GameFrame(base);
     __imp__sub_000A8230(ctx, base);
     uint32_t eax = ctx.eax;
-    blood::Frame(ctx);  // the scripts have taken this frame's hits: fatal head shots get the blood cloud
+    blood::Frame(ctx);    // the scripts have taken this frame's hits: fatal head shots get the blood cloud
+    corpses::Frame(ctx);  // bodies past the limit fade out
     ctx.eax = eax;
 }
 
@@ -549,4 +551,77 @@ X86_FUNC(sub_0007DEE0) {
     std::memcpy(&index, base + ctx.esp + 8, 4);
     __imp__sub_0007DEE0(ctx, base);
     autoload::Loaded(device, index, (ctx.eax & 0xFF) != 0);
+}
+
+// Bodies that stay (src/common/corpses.h, docs/corpses.md).
+// a soldier's FadeOut (thiscall; the seconds), from the script built-in at its death: no fade while corpses is on
+X86_EXTERN_FUNC(__imp__sub_00067CD0);
+X86_FUNC(sub_00067CD0) {
+    if (corpses::FadeOut(ctx.ecx)) return ::kernel::Return(ctx, 0, 1);
+    __imp__sub_00067CD0(ctx, base);
+}
+
+// an animated object's MarkForDestruction (virtual, thiscall; the mode): queues its Destroy and takes it out of the
+// scene; a dying soldier's body is drawn from the corpse list from now on
+X86_EXTERN_FUNC(__imp__sub_00056200);
+X86_FUNC(sub_00056200) {
+    uint32_t node = ctx.ecx;
+    bool dying = corpses::Dying(node);
+    __imp__sub_00056200(ctx, base);
+    if (dying) corpses::Marked(node);
+}
+
+// BSGO_Soldier::Destroy (virtual, thiscall on the script's game object): a corpse keeps its soldier object
+X86_EXTERN_FUNC(__imp__sub_000316F0);
+X86_FUNC(sub_000316F0) {
+    if (corpses::Destroy(ctx, ctx.ecx)) return ::kernel::Return(ctx, 0, 0);
+    __imp__sub_000316F0(ctx, base);
+}
+
+// the animated object pool's Init (thiscall; the object count; each level load) and its free list made again
+// (thiscall, at the level's teardown): our extra room joins it
+X86_EXTERN_FUNC(__imp__sub_00057F90);
+X86_FUNC(sub_00057F90) {
+    __imp__sub_00057F90(ctx, base);
+    corpses::PoolReady();
+}
+
+X86_EXTERN_FUNC(__imp__sub_00057410);
+X86_FUNC(sub_00057410) {
+    __imp__sub_00057410(ctx, base);
+    corpses::PoolReady();
+}
+
+// a soldier, player or player weapon taken from the pool (thiscall; id, class), a weapon from the weapon factory
+// (thiscall; type, owner, index / crc, ...): neither checks for an empty pool, so the oldest body makes room
+X86_EXTERN_FUNC(__imp__sub_00057A70);
+X86_FUNC(sub_00057A70) {
+    corpses::NeedObject(ctx);
+    __imp__sub_00057A70(ctx, base);
+}
+
+X86_EXTERN_FUNC(__imp__sub_000999D0);
+X86_FUNC(sub_000999D0) {
+    corpses::NeedWeapon(ctx);
+    __imp__sub_000999D0(ctx, base);
+}
+
+X86_EXTERN_FUNC(__imp__sub_00099AF0);
+X86_FUNC(sub_00099AF0) {
+    corpses::NeedWeapon(ctx);
+    __imp__sub_00099AF0(ctx, base);
+}
+
+// a skinning cache's init (thiscall; slots, vertices, bones), run by static initializers: bodies need more slots
+X86_EXTERN_FUNC(__imp__sub_00036050);
+X86_FUNC(sub_00036050) {
+    if (corpses::SkinCacheInit(ctx)) return;
+    __imp__sub_00036050(ctx, base);
+}
+
+// the level's teardown (after the level loop): the bodies go with the level
+X86_EXTERN_FUNC(__imp__sub_00044A50);
+X86_FUNC(sub_00044A50) {
+    corpses::LevelEnd(ctx);
+    __imp__sub_00044A50(ctx, base);
 }
