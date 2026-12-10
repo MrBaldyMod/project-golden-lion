@@ -82,6 +82,7 @@ whole screen).
 | | Bullet holes (512, 1024, 2048, 4096; left/right arrows; from the next level start or load) | `max_decals` |
 | | Blood (On or Off, default Off; [blood.md](blood.md)) | `blood` |
 | | Blood splats (128, 256, 512; left/right arrows; from the next level start or load) | `blood_splats` |
+| | Bodies (Stay or Fade, default Fade; [corpses.md](corpses.md)) | `corpses` |
 | Sound | Master volume (0 to 100%, steps of 5) | `master_volume` |
 | | Speakers (automatic, stereo, 5.1, mono) | `audio_output` |
 | Controls | Mouse sensitivity (0.1 to 5) | `[mouse] sensitivity` |

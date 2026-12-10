@@ -20,6 +20,7 @@
 
 #include "app/snapshot.h"
 #include "blood.h"
+#include "corpses.h"
 #include "core/log.h"
 #include "core/snapshot.h"
 #include "decals.h"
@@ -35,7 +36,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 constexpr double kShowSeconds = 2.0;
 constexpr uint32_t kPaused = 0x2FA370 + 0x6C;  // byte: the game is paused (0x70B70)
-constexpr uint32_t kHostVersion = 1;           // the layout of SaveHost's bytes
+constexpr uint32_t kHostVersion = 3;           // the layout of SaveHost's bytes
 
 
 std::mutex g_message_lock;
@@ -67,6 +68,7 @@ std::vector<uint8_t> SaveHost() {
     w.Pod(kHostVersion);
     decals::SaveState(w);
     blood::SaveState(w);
+    corpses::SaveState(w);
     return std::move(w.out);
 }
 
@@ -81,6 +83,7 @@ void RestoreHost(const std::vector<uint8_t>& bytes, int64_t) {
     }
     decals::RestoreState(r);
     blood::RestoreState(r);
+    corpses::RestoreState(r);
     if (!r.ok) LOGR("quick save: the hooks' state is damaged");
 }
 

@@ -23,6 +23,8 @@ blood = false                  # off by default (the original look); true: blood
 blood_splats = 128             # blood splats kept before the oldest goes, 16 to 512 (PC Options > Display: 128, 256, 512)
 blood_size_min = 90            # percent, 20 to 300: the smallest blood splat, of the base size (walls 0.6 m, ground 0.7 m)
 blood_size_max = 175           # percent, 20 to 300: the largest; each splat's size is picked at random between the two
+corpses = false                # off by default (the original look); true: killed soldiers stay where they fell, no fade
+max_corpses = 64               # bodies kept before the oldest fades out, 8 to 256; read at launch
 # renderer = "d3d12"           # "d3d11", "d3d12" or "vulkan"; left out, the best one for this PC is picked
 async_shaders = true           # Direct3D 12: shaders new in play are made in the background, no stutter; an object
                                # may be missing for a moment the first time it appears. false waits for them

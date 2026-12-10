@@ -30,6 +30,7 @@
 #include "audio/audio.h"
 #include "core/log.h"
 #include "blood.h"
+#include "corpses.h"
 #include "decals.h"
 #include "fov.h"
 #include "fps_display.h"
@@ -307,6 +308,7 @@ void SaveAll() {
         {"", "max_decals", std::to_string(decals::g_max)},
         {"", "blood", blood::g_enabled ? "true" : "false"},
         {"", "blood_splats", std::to_string(blood::g_splats_kept)},
+        {"", "corpses", corpses::g_enabled ? "true" : "false"},
         {"", "audio_output", std::to_string(s.audio_output)},
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
@@ -513,6 +515,16 @@ std::vector<Row> Rows(int tab) {
                                 Cycle(v, std::vector<uint32_t>{128, 256, 512}, dir);
                                 if (v == blood::g_splats_kept) return;
                                 blood::g_splats_kept = v;
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Bodies",
+                            "Stay: soldiers killed, friend or foe, stay where they fell, with their guns; the oldest "
+                            "fade out past the limit (max_corpses in settings.toml). Fade: bodies fade away after a "
+                            "few seconds, as on the console.",
+                            [] { return std::string(corpses::g_enabled ? "Stay" : "Fade"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(corpses::g_enabled).store(!corpses::g_enabled);
                                 g_changed = true;
                             },
                             nullptr});
