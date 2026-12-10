@@ -297,6 +297,7 @@ void SaveAll() {
     const char* modes[] = {"\"fullscreen\"", "\"borderless\"", "\"windowed\""};
     std::vector<Value> values = {
         {"", "display_mode", modes[uint32_t(s.display_mode) % 3]},
+        {"", "render_percent", std::to_string(s.render_percent)},
         {"", "fps_cap", std::to_string(s.fps_cap)},
         {"", "vsync", s.vsync ? "true" : "false"},
         {"", "show_fps", fpsdisplay::g_enabled ? "true" : "false"},
@@ -393,6 +394,25 @@ std::vector<Row> Rows(int tab) {
                                 if (m == int(s.display_mode)) return;
                                 s.display_mode = app::DisplayMode(m);
                                 app::ApplyDisplay();
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Render resolution",
+                            "The 3D picture's resolution, as a share of the screen's height. 100% matches the "
+                            "screen; above it renders larger and shrinks to fit (sharper, slower), below it renders "
+                            "smaller (faster, softer).",
+                            [&s] {
+                                // RenderScale is the guest height's multiplier: 480 lines times it are those drawn
+                                int lines = int(app::RenderScale(480) * 480.0f + 0.5f);
+                                return std::to_string(s.render_percent) + "% (" + std::to_string(lines) + "p)";
+                            },
+                            nullptr,
+                            [&s](int dir) {
+                                uint32_t v = s.render_percent;
+                                Cycle(v, std::vector<uint32_t>{50, 75, 100, 125, 150, 200}, dir);
+                                if (v == s.render_percent) return;
+                                // the renderer reads it after each present and remakes its targets on a change
+                                std::atomic_ref<uint32_t>(s.render_percent).store(v);
                                 g_changed = true;
                             },
                             nullptr});
