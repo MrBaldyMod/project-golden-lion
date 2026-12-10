@@ -18,22 +18,26 @@ Unofficial native PC port of Medal of Honor: Frontline for the OG Xbox, using XB
 ## Features
 
 ### Display
-- **No TV borders** - The menus and HUD fill the whole screen; the console's title-safe border is optional.
 - **Widescreen** - On a 16:9 monitor the game is shown 16:9 in play: a wider view at the same height, nothing stretched. The compass and ammo sit at the screen's sides (or in the middle, as you choose). Menus, loading screens and movies keep their 4:3 shape. Set it to 4:3 in PC Options or `settings.toml` for the console picture with bars at the sides.
 <img width="1920" height="1080" alt="widescreen_compare" src="https://github.com/user-attachments/assets/0a62aa4c-bc2e-40e1-aab0-a45b8e31a32c" />
 
+- **No TV borders** - The menus and HUD fill the whole screen; the console's title-safe border is optional.
 - **FOV options** - Set the field of view in play from 60 to 120 degrees (70 is the default). Aiming and scopes zoom in from it.
-- **High frame rates** - Play at 30, 60, 90, 120, 144, 165 or 240 FPS, or unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Menus stay at 60.
+- **High frame rates** - Play at 30, 60, 90, 120, 144, 165, 240 FPS, or Unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Main menu stays at 60.
 - **FPS counter** - Shows frame rate and frame time in the top left or top right corner. Turn it on in PC Options > Display.
 
 ### Graphics
 - **More bullet holes** - Keep up to 4096 bullet holes (up to 16384 if input in `settings.toml`) before the oldest disappear (512 is the game's default), with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.
 - **Blood** - Soldiers hit by bullets leave blood on the wall behind them and on the ground nearby. Splats are cut to the edges of the surface they land on. Fatal headshots give a cloud of blood. Off by default, to keep the original look. Turn it on in PC Options > Display; `settings.toml` contains its parameters, `blood_cloud.toml` controls the cloud's look. Splat textures are PNGs in `resources\blood\`.
   - **Your own splat textures** - Put PNGs in `resources\blood\wall\` and `resources\blood\ground\` (beside the exe), up to 8 per folder; each splat picks one at random. Use square images with a transparent background, 512x512 at most (sides of 512, 256 or 128). Splats aren't lit in game, so the image sets their brightness, and they're turned at random angles. Restart the game to see changes; a quick save made earlier brings back the old textures.
-- **Bodies stay** - Dead soldiers, friend and enemy, stay where they fell with their guns instead of fading away (a knocked-off helmet still goes). Off by default. Turn it on in PC Options > Display > Bodies; `max_corpses` in `settings.toml` sets how many stay (64 by default), past that the oldest fades out.
+- **Bodies stay** - NPC bodies, friend and enemy, stay where they fell with their guns instead of fading away (a knocked-off helmet still disappears). Off by default. Turn it on in PC Options > Display > Bodies; `max_corpses` in `settings.toml` sets how many stay (64 by default), past that the oldest fades out.
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/dd31f4e3-d883-45b2-8427-67d7e94887b8" width="48%" alt="Carnage" />
+  <img src="https://github.com/user-attachments/assets/dbf05f86-4c78-41e3-91f5-d1a9fab123b2" width="48%" alt="Pause menu" />
+</p>
 
 ### Sound
-- **Full gunshots** - Your gunshots play to the end. In the original, every shot fired by anyone cuts off gunshots still sounding, so in big fights (D-Day most of all) your own shots lose their tails and a mounted machine gun cuts off its own. Set `gunfire_tails = false` in `settings.toml` for the console's behaviour.
+- **Full gunshots** - Your gunshots play to the end. In the original, every shot fired by anyone cuts off gunshots still sounding, so in big fights (D-Day most of all) your own shots cut-off early and a mounted machine gun cuts off its own. Set `gunfire_tails = false` in `settings.toml` for the console's behavior.
 
 ### Performance
 - **No shader stutter** - Shaders are saved to a cache in `shadercache\` beside the exe, so each one is only compiled once. Shaders that first appear in play are compiled in the background instead of stopping the game (`async_shaders` in `settings.toml`).
@@ -59,7 +63,7 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 - **Load your last game at launch** - The game you last saved or loaded is loaded when the game starts, so your progress is in the Mission Log right away; no need to load it by hand each time. With no saved games, the game starts fresh. Set `auto_load = false` in `settings.toml` to start fresh every time, as on console.
 - **Skip intro movies** - Set `skip_intros = true` in `settings.toml` to go straight to the main menu at launch, without the EA logo, title and intro movies.
 
-## Coming Soon
+## Planned
 
 - Custom UI elements
 - Custom lighting
