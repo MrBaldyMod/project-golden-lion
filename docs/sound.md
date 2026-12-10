@@ -68,8 +68,12 @@ is sent as before; the player's own last 8 shots are kept while they sound:
 Confirmed in play 2026-12-10 (about 10 minutes): the Garand was never cut off, the mounted machine gun no longer cut
 its own shots, shots sound clearer. 855 shots were kept, all in one module (24 instances), which was never full;
 none had to be ended for room. Other modules (3 and 10 instances) were full at times, up to about 30 times a second
-in the heaviest fighting, maybe one or two Thompson shots missing; their instances are never kept, so these are
-probably the game's own limits (not compared with `gunfire_tails = false`).
+in the heaviest fighting, maybe one or two Thompson shots missing; their instances are never kept.
+
+Compared 2026-12-10 with `gunfire_tails = false` (D-Day, about 5 minutes of fighting): about 4,500 sounds not played
+for full modules, 1,600-2,100 a minute in the heaviest fighting (peak 74 a second), against 1,200-1,800 a minute from
+the busiest module alone with it on (that log was capped at 40 lines a second). The same order: these drops are the
+game's own limits, not caused by keeping the player's shots.
 
 ## Logs
 
