@@ -23,8 +23,13 @@
 // a line for each body kept and freed, in the dev build only
 #if MOHF_DEV
 #define CORPSE_LOG(...) LOGR(__VA_ARGS__)
+#include "dev/dev.h"  // the scene check (src/dev/scene_check.cpp)
+#define SCENE_EVENT(...) dev::SceneEvent(__VA_ARGS__)
+#define SCENE_CHECK(where) dev::SceneCheck(where)
 #else
 #define CORPSE_LOG(...) ((void)0)
+#define SCENE_EVENT(...) ((void)0)
+#define SCENE_CHECK(where) ((void)0)
 #endif
 
 namespace corpses {
@@ -111,6 +116,9 @@ std::atomic<uint32_t> g_count{0};  // its size, for the dev overlay (UI thread)
 uint32_t g_extra = 0, g_extra_count = 0, g_extra_size = 0;  // our pool room (system region)
 uint32_t g_boxes = 0, g_box_slots = 0;  // the bodies' culling boxes, two a slot (system region), so the pool keeps its
 std::vector<uint8_t> g_box_used;        // own for the living
+#if MOHF_DEV
+bool g_dev_slimming = false;  // Slim gives guns back itself: the scene check's weapon watch looks away
+#endif
 
 bool Enabled() { return std::atomic_ref<bool>(g_enabled).load(std::memory_order_relaxed); }
 
@@ -208,10 +216,19 @@ void Slim(X86Context& ctx, Corpse& c) {
         uint32_t w = R32(slot);
         if (!w || Attached(s, w)) return;
         if (This(ctx, kScene, kInScene, {w}) & 0xFF) {
+            SCENE_EVENT("body %08X: dropped weapon %08X out of the scene (scene updating %u)", s, w,
+                        R8(kScene + 0x48));
             This(ctx, kScene, kSceneRemove, {w});  // dropped: drawn with the body from now on
             return;
         }
+        SCENE_EVENT("body %08X: weapon %08X given back", s, w);
+#if MOHF_DEV
+        g_dev_slimming = true;
+#endif
         This(ctx, kWeaponFactory, kDestroyWeapon, {w});
+#if MOHF_DEV
+        g_dev_slimming = false;
+#endif
         W32(slot, 0);
     };
     for (uint32_t i = 0; i < 9; i++) keep(s + kWeapons + 4 * i);
@@ -221,6 +238,7 @@ void Slim(X86Context& ctx, Corpse& c) {
 // the body's room back: its weapons and the rest through the soldier's own CleanUp, then the pool
 void Free(X86Context& ctx, const Corpse& c) {
     uint32_t s = c.soldier;
+    SCENE_EVENT("body %08X freed", s);
     if (c.boxes != kNoBoxes) {  // ours, not the pool's
         W32(s + kCullLocal, 0);
         W32(s + kCullWorld, 0);
@@ -228,6 +246,7 @@ void Free(X86Context& ctx, const Corpse& c) {
     }
     This(ctx, s, kCleanUp, {});
     This(ctx, kFactory, kRelease, {s});
+    SCENE_CHECK("a body freed");
 }
 
 void StartFade(Corpse& c) {
@@ -279,6 +298,7 @@ void Marked(uint32_t soldier) {
     g_dying.erase(std::remove(g_dying.begin(), g_dying.end(), soldier), g_dying.end());
     if (!Find(soldier)) g_corpses.push_back({soldier, 0, 0, kNoBoxes});
     CORPSE_LOG("corpses: %08X out of the scene, kept (%zu)", soldier, g_corpses.size());
+    SCENE_EVENT("soldier %08X out of the scene, kept", soldier);
 }
 
 bool Destroy(X86Context& ctx, uint32_t bsgo) {
@@ -301,6 +321,8 @@ bool Destroy(X86Context& ctx, uint32_t bsgo) {
     This(ctx, kGameObjects, kFreeElement, {bsgo});
     c->converted = 1;
     CORPSE_LOG("corpses: %08X is a body now; %u weapons, %u soldier slots free", s, WeaponsFree(), ObjectsFree());
+    SCENE_EVENT("soldier %08X is a body", s);
+    SCENE_CHECK("a body made");
     return true;
 }
 
@@ -332,11 +354,26 @@ bool SkinCacheInit(X86Context& ctx) {
     return true;
 }
 
+// The shadow casters' list (draw context +0x104, the scene's +0x68: data +0, count +8, room +0xC; 20 entries, made by
+// the scene's init 0x73B70). A soldier's shadow (+0x46C0) queues itself in it while drawn (0x498A0, its draw slot 1)
+// with no bound, and the world's shadows (0x6FC00 -> 0x40D20) draw them. The game never has more than 20 soldiers in
+// view; bodies drawn after the living ran past its end into the next heap block (a scene sweep list entry there:
+// the crash in the scene's sort, 0x72D90). A body is drawn without its shadow when the list is full
+constexpr uint32_t kDcShadows = 0x104;
+constexpr uint32_t kShadow = 0x46C0;          // the soldier's shadow; +0x60 its on byte (slot 2, 0x49860, reads it)
+constexpr uint32_t kShadowOn = kShadow + 0x60;
+
+bool ShadowRoom(uint32_t dc) {
+    uint32_t list = R32(dc + kDcShadows);
+    return list && R32(list + 8) < R32(list + 0xC);
+}
+
+
 void Draw(X86Context& ctx, uint32_t dc) {
     if (g_corpses.empty()) return;
     for (uint32_t c : kSkinCaches) This(ctx, c, kSkinAge, {});  // this frame's ages, if nothing was drawn yet
     // newest first: when the caches run short the oldest bodies are the ones not drawn
-    uint32_t skipped = 0;
+    uint32_t skipped = 0, shadowless = 0;
     for (size_t i = g_corpses.size(); i-- > 0;) {
         const Corpse& c = g_corpses[i];
         uint32_t s = c.soldier;
@@ -345,7 +382,15 @@ void Draw(X86Context& ctx, uint32_t dc) {
             skipped++;
             continue;
         }
+        // no room left in the shadow casters' list: drawn without its shadow (its on byte cleared for the draw)
+        uint8_t shadow_on = R8(s + kShadowOn);
+        bool no_shadow = shadow_on && !ShadowRoom(dc);
+        if (no_shadow) {
+            W8(s + kShadowOn, 0);
+            shadowless++;
+        }
         Virtual(ctx, s, kVDraw, {dc});
+        if (no_shadow) W8(s + kShadowOn, shadow_on);
         if (!c.converted) continue;  // its dropped guns are still in the scene until then
         for (uint32_t i = 0; i < 9; i++) {
             uint32_t w = R32(s + kWeapons + 4 * i);
@@ -354,6 +399,10 @@ void Draw(X86Context& ctx, uint32_t dc) {
                 Virtual(ctx, w, kVDraw, {dc});
         }
     }
+    static uint32_t s_shadowless = 0;
+    if ((shadowless != 0) != (s_shadowless != 0))
+        CORPSE_LOG("corpses: %u bodies drawn without shadows (shadow list full)", shadowless);
+    s_shadowless = shadowless;
     static uint32_t s_skipped = 0;
     if (skipped != s_skipped) CORPSE_LOG("corpses: %u bodies in view not drawn (skinning caches full)", skipped);
     s_skipped = skipped;
@@ -438,6 +487,9 @@ void PoolReady() {
 }
 
 void LevelEnd(X86Context& ctx) {
+#if MOHF_DEV
+    dev::SceneReset();
+#endif
     if (!g_corpses.empty()) LOGR("corpses: %zu bodies at the level's end", g_corpses.size());
     // the bodies go back as their soldiers would have, before the teardown runs (their guns are on the weapon
     // factory's active list); a body whose script is not destroyed yet is still the game's soldier and goes with them
@@ -450,6 +502,20 @@ void LevelEnd(X86Context& ctx) {
 }
 
 uint32_t Count() { return g_count.load(std::memory_order_relaxed); }
+
+#if MOHF_DEV
+void DevGuns(std::vector<DevGun>& out) {
+    out.clear();
+    if (g_dev_slimming) return;
+    for (const Corpse& c : g_corpses) {
+        if (!c.converted) continue;
+        for (uint32_t i = 0; i < 10; i++) {
+            uint32_t w = R32(c.soldier + (i < 9 ? kWeapons + 4 * i : kMmgWeapon));
+            if (w) out.push_back({c.soldier, w, Attached(c.soldier, w)});
+        }
+    }
+}
+#endif
 
 void SaveState(snapshot::Writer& w) {
     w.Vec(g_dying);

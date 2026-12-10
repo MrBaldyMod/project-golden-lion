@@ -18,6 +18,9 @@
 #include "common/pc_menu.h"
 #include "common/quick_save.h"
 #include "xdk/hle.h"
+#if MOHF_DEV
+#include "dev/dev.h"  // the scene check (src/dev/scene_check.cpp)
+#endif
 
 // the screen's title-safe rectangle (ecx = the screen object): the game keeps a 2.5% border for TVs, which shrinks
 // the front end's pictures and the HUD; the tv_safe_area setting decides (src/common/pc_menu.cpp)
@@ -124,10 +127,19 @@ X86_EXTERN_FUNC(__imp__sub_000A8230);
 X86_FUNC(sub_000A8230) {
     quicksave::Frame(ctx, reinterpret_cast<const void*>(&sub_000A8230));
     framerate::GameFrame(base);
+#if MOHF_DEV
+    dev::SceneCheck("the frame's start");
+#endif
     __imp__sub_000A8230(ctx, base);
     uint32_t eax = ctx.eax;
+#if MOHF_DEV
+    dev::SceneCheck("the game's frame");
+#endif
     blood::Frame(ctx);    // the scripts have taken this frame's hits: fatal head shots get the blood cloud
     corpses::Frame(ctx);  // bodies past the limit fade out
+#if MOHF_DEV
+    dev::SceneCheck("the bodies' frame");
+#endif
     ctx.eax = eax;
 }
 
@@ -603,14 +615,36 @@ X86_FUNC(sub_00057A70) {
 X86_EXTERN_FUNC(__imp__sub_000999D0);
 X86_FUNC(sub_000999D0) {
     corpses::NeedWeapon(ctx);
+#if MOHF_DEV
+    uint32_t caller = ::kernel::R32(ctx.esp);
+#endif
     __imp__sub_000999D0(ctx, base);
+#if MOHF_DEV
+    dev::WeaponCreated(ctx.eax, caller);
+#endif
 }
 
 X86_EXTERN_FUNC(__imp__sub_00099AF0);
 X86_FUNC(sub_00099AF0) {
     corpses::NeedWeapon(ctx);
+#if MOHF_DEV
+    uint32_t caller = ::kernel::R32(ctx.esp);
+#endif
     __imp__sub_00099AF0(ctx, base);
+#if MOHF_DEV
+    dev::WeaponCreated(ctx.eax, caller);
+#endif
 }
+
+#if MOHF_DEV
+// the weapon factory's DestroyWeapon (thiscall; the weapon), dev build only: the scene check watches the weapons bodies
+// keep
+X86_EXTERN_FUNC(__imp__sub_00099B60);
+X86_FUNC(sub_00099B60) {
+    dev::WeaponDestroyed(::kernel::R32(ctx.esp + 4), ::kernel::R32(ctx.esp));
+    __imp__sub_00099B60(ctx, base);
+}
+#endif
 
 // a skinning cache's init (thiscall; slots, vertices, bones), run by static initializers: bodies need more slots
 X86_EXTERN_FUNC(__imp__sub_00036050);
