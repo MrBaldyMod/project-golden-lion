@@ -63,6 +63,36 @@ call = "MohfRefireTime"
 at = 0x72BF9  # scene draw: its nodes drawn, the world's shadows next; the draw context at esp + 0x10
 call = "MohfCorpsesDraw"
 
+# by hand, docs/sound.md: gunshots cut off (src/common/gunfire.cpp)
+[[hook]]
+at = 0x9906F  # FireBullet: eax = the owner as the player, 0 for other soldiers
+call = "MohfShotOwner"
+
+[[hook]]
+at = 0x991D6  # FireBullet: eax = the AEMS instance of the shot's sound
+call = "MohfShotStarted"
+
+[[hook]]
+at = 0xBBEB0  # AEMS instance destroy: the player's gunshots still sounding are kept
+call = "MohfAemsDestroy"
+on_true = "ret"
+
+[[hook]]
+at = 0xBC970  # AEMS createinstance: a full module ends the player's oldest kept gunshot first
+call = "MohfAemsCreate"
+
+[[hook]]
+at = 0xBCEB0  # AEMS module update: kept gunshots that ended are destroyed
+call = "MohfAemsUpdate"
+
+[[hook]]
+at = 0xBC98D  # AEMS createinstance: the module's instances all in use (dev build counts them)
+call = "MohfAemsFull"
+
+[[hook]]
+at = 0xBEE70  # SNDstop: a sound stopped (XBE_SOUND_LOG=1 logs who)
+call = "MohfSoundStop"
+
 [functions]
 0x12575C = ""  # by hand: XPP code reached only through the pointer at 0x1255CC (XPP_MemoryUnitType + 0x14)
 

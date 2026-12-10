@@ -26,6 +26,7 @@
 #include "decals.h"
 #include "kbm.h"
 #include "kernel/kernel.h"
+#include "gunfire.h"
 #include "pc_menu.h"
 #include "widescreen.h"
 
@@ -76,6 +77,7 @@ std::vector<uint8_t> SaveHost() {
 // XDK's timeSetEvent table on its thread's stack, 0xD8050 / [0x3F2A84], due times in guest clock units) matches the
 // guest clocks put back: clock_moved_ns is not needed
 void RestoreHost(const std::vector<uint8_t>& bytes, int64_t) {
+    gunfire::Reset();  // AEMS instance ids go back to the save's: the kept gunshots' ids mean nothing now
     snapshot::Reader r(bytes.data(), bytes.size());
     if (r.Pod<uint32_t>() != kHostVersion) {
         LOGR("quick save: the hooks' state is from another build, left as it is");

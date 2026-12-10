@@ -5,6 +5,7 @@
 #include "decals.h"
 #include "fov.h"
 #include "fps_display.h"
+#include "gunfire.h"
 #include "widescreen.h"
 #include "kbm.h"
 #include "menu_mouse.h"
@@ -68,6 +69,7 @@ const app::GameInfo app::kGame = {
                 {"corpses", &corpses::g_enabled, nullptr},
                 {"max_corpses", nullptr, &corpses::g_max},
                 {"skip_intros", &movies::g_skip_intros, nullptr},
+                {"gunfire_tails", &gunfire::g_tails, nullptr},
                 {"auto_load", &autoload::g_enabled, nullptr}},
     .load = kbm::Load,                    // [controls] and [mouse] from the settings file's toml::table
     .save = kbm::Save,                    // writes them back into it

@@ -32,6 +32,9 @@ Unofficial native PC port of Medal of Honor: Frontline for the OG Xbox, using XB
   - **Your own splat textures** - Put PNGs in `resources\blood\wall\` and `resources\blood\ground\` (beside the exe), up to 8 per folder; each splat picks one at random. Use square images with a transparent background, 512x512 at most (sides of 512, 256 or 128). Splats aren't lit in game, so the image sets their brightness, and they're turned at random angles. Restart the game to see changes; a quick save made earlier brings back the old textures.
 - **Bodies stay** - Dead soldiers, friend and enemy, stay where they fell with their guns instead of fading away (a knocked-off helmet still goes). Off by default. Turn it on in PC Options > Display > Bodies; `max_corpses` in `settings.toml` sets how many stay (64 by default), past that the oldest fades out.
 
+### Sound
+- **Full gunshots** - Your gunshots play to the end. In the original, every shot fired by anyone cuts off gunshots still sounding, so in big fights (D-Day most of all) your own shots lose their tails and a mounted machine gun cuts off its own. Set `gunfire_tails = false` in `settings.toml` for the console's behaviour.
+
 ### Performance
 - **No shader stutter** - Shaders are saved to a cache in `shadercache\` beside the exe, so each one is only compiled once. Shaders that first appear in play are compiled in the background instead of stopping the game (`async_shaders` in `settings.toml`).
 
