@@ -20,7 +20,7 @@ constexpr uint32_t kSplatsDefault = 128, kSplatsMin = 16, kSplatsMax = 512;
 // blood_size_min / blood_size_max: each splat's width is the base (wall 0.6 m, ground 0.7 m) times a percentage picked
 // evenly between them; for blood splats only, not the game's bullet holes
 extern uint32_t g_size_min, g_size_max;
-constexpr uint32_t kSizeMinDefault = 90, kSizeMaxDefault = 175, kSizeLowest = 20, kSizeHighest = 300;
+constexpr uint32_t kSizeMinDefault = 50, kSizeMaxDefault = 150, kSizeLowest = 20, kSizeHighest = 300;
 
 // the soldier's bullet hit handler (0x69100, thiscall on the soldier; the bullet, the collision) begins and ends
 void HitBegin(X86Context& ctx, uint32_t soldier, uint32_t bullet, uint32_t collision);
