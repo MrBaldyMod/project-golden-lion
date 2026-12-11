@@ -88,6 +88,7 @@ bool Load(const std::filesystem::path& dll) {
 }
 
 uint32_t EntryPoint() { return g_entry; }
+const X86FuncMapping* Mappings() { return g_mappings; }  // the profiler's names
 bool InCode(uint32_t va) { return va >= g_lo && va < g_hi; }
 
 void Init() {

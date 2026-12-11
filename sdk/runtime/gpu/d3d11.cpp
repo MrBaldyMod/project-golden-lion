@@ -1027,7 +1027,7 @@ ID3D11ShaderResourceView* D3D11Backend::BindGuestTexture(const State& s, int sta
                                                          const FormatInfo& fi, DrawTextures& stages) {
     TexInfo& info = stages.info[stage];
     StagePalette palette;
-    ReadStagePalette(s, stage, d, palette);
+    ReadStagePalette(s, stage, d, palette, presents_);
     const uint64_t key = uint64_t(palette.va) << 32 | d.data;
     const uint32_t* colours = palette.va ? palette.colours : nullptr;
     Tex& tx = textures_[key];

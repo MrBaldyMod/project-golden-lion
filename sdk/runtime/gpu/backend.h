@@ -8,6 +8,9 @@
 
 namespace gpu {
 
+struct Prepared;  // prepare.h
+class PrepRing;
+
 // D3DCLEAR flags as the XDK defines them
 enum : uint32_t {
     kClearTarget = 0xF0,  // ARGB channels
@@ -55,6 +58,11 @@ public:
     virtual void WaitGpuFrame(uint64_t /*n*/) {}
     // the GPU was removed, hung or reset: nothing drawn shows again; any thread
     virtual bool Lost() { return false; }
+    // draws the prep thread's work (prepare.h) is used by; SetPrepared names it for the next Draw only, null for none
+    virtual bool TakesPrepared() const { return false; }
+    virtual void SetPrepared(const Prepared*) {}
+    // upload memory the prep thread copies vertices and indices into; null for none
+    virtual std::shared_ptr<PrepRing> PrepUploads() { return nullptr; }
 
 private:
     uint32_t fence_ = 0;
@@ -80,6 +88,11 @@ std::unique_ptr<Backend> CreateThreadedBackend(std::unique_ptr<Backend> inner, a
 inline std::atomic<uint64_t> g_perf_capture_ns{0}, g_perf_wait_ns{0}, g_perf_waits{0};
 inline std::atomic<uint64_t> g_perf_wait_kind_ns[6];  // read-back, resource, fence, flush, copy, next frame
 inline std::atomic<uint64_t> g_perf_sync_late{0}, g_perf_sync_block{0};  // read-backs the title waited for, by cause
+// the title's frames (present to present) and its sleep in the frame rate cap; the render thread's idle time
+inline std::atomic<uint64_t> g_perf_title_frames{0}, g_perf_title_ns{0}, g_perf_pace_ns{0};
+inline std::atomic<uint64_t> g_perf_render_idle_ns{0};
+// the prep thread's busy time; draws the render thread took prepared, and those it made again (guest memory written)
+inline std::atomic<uint64_t> g_perf_prep_busy_ns{0}, g_perf_prep_used{0}, g_perf_prep_stale{0};
 
 // F3: save the next frame, every draw and target, under diag::CaptureDir
 inline std::atomic<bool> g_capture{false};

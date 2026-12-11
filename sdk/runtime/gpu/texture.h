@@ -57,6 +57,7 @@ bool CopySurfaceMemory(const Surface& src, const Surface& dst, uint32_t count, u
 // the title locked a resource, the next bind re-uploads it
 void MarkDirty(uint32_t resource);
 uint64_t DirtyEpoch(uint32_t data_va);
+uint64_t LatestEpoch();  // the newest epoch of any resource, without the lock: no DirtyEpoch is above it
 void MarkAllDirty();  // every resource checked against its bytes again: guest memory was put back (a quick load)
 
 // vertex declarations and pixel shader constant routing, both follow the XDK's definitions

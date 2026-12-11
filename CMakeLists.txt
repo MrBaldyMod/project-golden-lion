@@ -51,6 +51,8 @@ if(MOHF_DEV)
     endif()
     target_sources(MOHF PRIVATE ${DEV_SOURCES})
     target_compile_definitions(MOHF PRIVATE MOHF_DEV=1)
+    # function names in the PDB for the profiler (XBE_PERF, F6); the executable's code is unchanged
+    target_compile_options(MOHF PRIVATE -gline-tables-only -gcodeview)
 endif()
 
 # settings: src/common/settings.default.toml is embedded in the executable (kDefaultSettings, settings_default.h),

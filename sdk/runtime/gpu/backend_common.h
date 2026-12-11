@@ -49,6 +49,7 @@ struct Perf {
     double wait = 0;
     double swap = 0;
     double sync = 0;
+    double gpu = 0;  // GPU time of the frames counted in gpu_frames (D3D12)
     // counts and bytes
     uint64_t draws = 0;
     uint64_t verts = 0;
@@ -67,6 +68,7 @@ struct Perf {
     uint64_t shaders = 0;
     uint64_t raw = 0;
     uint64_t lates = 0;
+    uint64_t gpu_frames = 0;
 };
 
 extern Perf g_perf;
@@ -75,6 +77,15 @@ struct PerfScope {
     bool on = diag::Perf();
     PerfClock::time_point t = on ? PerfClock::now() : PerfClock::time_point{};
     ~PerfScope() {
+        if (on) acc += PerfMs(t);
+    }
+};
+// a timer inside each draw: only with XBE_PERF=2 (diag::PerfDetail)
+struct PerfDetailScope {
+    double& acc;
+    bool on = diag::PerfDetail();
+    PerfClock::time_point t = on ? PerfClock::now() : PerfClock::time_point{};
+    ~PerfDetailScope() {
         if (on) acc += PerfMs(t);
     }
 };
@@ -180,7 +191,7 @@ constexpr float kUpscaledMin = 1.01f;  // host texels per console texel past rou
 
 // a P8 texture's palette: its colours, their address (part of the texture's key) and their hash, all 0 without one
 struct StagePalette {
-    uint32_t colours[256] = {};
+    const uint32_t* colours = nullptr;  // 256, those past the palette's size 0; stays put
     uint32_t va = 0;
     uint64_t hash = 0;
 };
@@ -240,10 +251,12 @@ uint8_t ShadowDepthKind(uint32_t format);
 uint32_t GuestPitch(uint32_t width);
 uint32_t SimpleState(const State& s, uint32_t method);
 TexKind TextureKind(const TextureDesc& d);
-void ReadStagePalette(const State& s, int stage, const TextureDesc& d, StagePalette& palette);
+void ReadStagePalette(const State& s, int stage, const TextureDesc& d, StagePalette& palette, uint64_t frame);
 
 // targets
 uint64_t MemSig(uint32_t data, uint32_t total);
+// MemSig without the perf counts: any thread
+uint64_t MemSigQuiet(uint32_t data, uint32_t total);
 bool Changed(const TargetBase& t);
 bool LatchCpuWrite(TargetBase& t);
 std::vector<uint8_t> LatchCpuChanges(TargetBase& t);

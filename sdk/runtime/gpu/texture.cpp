@@ -1,6 +1,7 @@
 #include "gpu/texture.h"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <bit>
 #include <cstring>
@@ -8,6 +9,7 @@
 #include <unordered_map>
 
 #include "core/log.h"
+#include "gpu/prepare.h"
 #include "kernel/kernel.h"
 
 namespace gpu {
@@ -309,6 +311,7 @@ float DepthTexel(uint32_t fmt, const uint8_t* p) {
 std::mutex g_dirty_lock;
 std::unordered_map<uint32_t, uint64_t> g_dirty;
 uint64_t g_epoch = 1;
+std::atomic<uint64_t> g_latest{1};  // g_epoch, readable without the lock
 
 }  // namespace
 
@@ -505,6 +508,7 @@ void MarkDirty(uint32_t res) {
     uint32_t data = mem::VirtualFromPhysical(kernel::R32(res + 4));
     std::lock_guard<std::mutex> lock(g_dirty_lock);
     g_dirty[data] = ++g_epoch;
+    g_latest.store(g_epoch, std::memory_order_release);
 }
 
 namespace {
@@ -512,9 +516,15 @@ uint64_t g_all_dirty = 0;  // an epoch every resource has at least, from MarkAll
 }
 
 void MarkAllDirty() {
-    std::lock_guard<std::mutex> lock(g_dirty_lock);
-    g_all_dirty = ++g_epoch;
+    {
+        std::lock_guard<std::mutex> lock(g_dirty_lock);
+        g_all_dirty = ++g_epoch;
+        g_latest.store(g_epoch, std::memory_order_release);
+    }
+    GuestWritten();  // any of it may be new: prepared draws are made again
 }
+
+uint64_t LatestEpoch() { return g_latest.load(std::memory_order_acquire); }
 
 uint64_t DirtyEpoch(uint32_t data) {
     std::lock_guard<std::mutex> lock(g_dirty_lock);
@@ -565,6 +575,7 @@ bool CopySurfaceMemory(const Surface& src, const Surface& dst, uint32_t count, u
                             kernel::HostPtr(addr(a, ax, ay, uint32_t(x), uint32_t(y))), bpp);
             }
     }
+    GuestWritten();
     MarkDirty(dst.header);
     return true;
 }
