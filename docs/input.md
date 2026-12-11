@@ -290,6 +290,30 @@ value nearest the part (a byte step is 1.33 action values) and the middle of its
 - Back diagonals come out between back and forward (0.0795), as a stick at 45° does.
 - Walking at 50%: 64 / 62, and 45 on each axis on a diagonal. The smallest action value is 1, so 10% still moves.
 
+### Floor gaps
+
+Reported 2026-12-11: the archway near the end of Seaside Stowaway stops the player as if a pole stood in its middle,
+more often the higher the frame rate (30 FPS mostly fine). Found in the code; the fix below confirmed in play
+(2026-12-11: never stuck, slow, backwards, sideways, at several frame rates):
+
+- The player's `CommitUpdate` (`0x63DA0`, vtable `0x1365C0` `+0x24`; names from the decomp's `player.cpp`) guards
+  against leaving the level. A line from 0.4 m (`0x1364A8`) above the feet straight down to z −1e30 is tested against
+  the world (`DisablePassThru` on). With no hit (result 1, `0x64014`) the velocity `+0x80` and local velocity `+0x90`
+  are zeroed, `+0x4E4 |= 2` (on the floor), and `AttemptUpdate(0)` (`+0x1C`) puts the matrix (`+0x210`, position row
+  `+0x240`) back at the frame's start position (`+0xB0`).
+- A hairline gap between floor triangles makes the line miss when the player's centre lands over it. The next frame
+  takes the same step from the same place, lands in it again and is stopped again, until the direction changes. The
+  smaller the step (the higher the frame rate), the likelier a step ends in the gap.
+- Other player physics, for reference: capsule (local `+0x340`, world `+0x390`), contacts collected by `OnCollision`
+  (`0x64380`) in a vector at `+0x3F4` (count `+0x3FC`, 32-byte entries: normal, depth `+0x10`, object `+0x14`) and
+  used by `ConstrainVelocity` (`0x5FC20`, three opposing contacts stop the player), `AttemptUpdate` `0x5F330` (delta
+  kept at `+0x744`).
+
+Fix (`src/common/floor_check.cpp`, `[[hook]]` at `0x64014`): on a miss, lines 4 cm and then 12 cm around the centre
+(8 directions each) are tried; if one meets the world, the result is made a hit and the move stands. With none (a
+real hole), the game's guard stops the player as before. `MOHF_FLOOR_CHECK=0` turns it off; the dev build logs each
+miss (`floor check:` lines, the first 200).
+
 ## Plan: mouse look and movement done properly
 
 Medal of Honor: Rising Sun was built on this engine, and its PC port's approach suits it:
