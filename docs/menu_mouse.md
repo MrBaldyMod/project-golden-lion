@@ -64,7 +64,7 @@ offsets are popped and taken from the next instruction).
 | Difficulty (`opt_Difficulty`, 20) | `kItem` | Enable flags: C7 easy, C4 normal, C1 hard. |
 | Personal records (`PersonalRecords_Main`, 15) | `kItem` | Enable flags: C2 medals, C4 stats. |
 | Medals (`PR_Medals`, 33) | `kMedal` | C0 `+0x78`, all four buttons: 0 C1, 1 C2, 2 and 7 C9 (the middle one), 3 C3, 4 C4, 5 C5, 6 C6, 8 C7, 9 C8. The page has no select event: a click does nothing more than the hover. |
-| After a level (`SaveContinueReplay`, 36) | `kReturn` | C0 `+0x7C`, Up/Down: 0 save (C18), 1 continue (C17, skipped while C0 `+0x80` is 0; no box), 2 replay (C16), 3 return to the menu (C15). Live while C0 `+0x8C` is 0. |
+| After a level (`SaveContinueReplay`, 36) | `kReturn` | C0 `+0x7C`, Up/Down: 0 save (C18), 1 continue (C17, skipped while C0 `+0x80` is 0; its box only live then), 2 replay (C16), 3 return to the menu (C15). Live while C0 `+0x8C` is 0. |
 | | `kReturnAnswer` | The continue-without-saving question, up while C0 `+0x8C` is 1: `+0x94` 0 yes (C2), 1 no (C1), Up/Down. |
 | Pause (`PauseScr`, 16) | `kItem` | The two lists below ("The pause screen"): the page's CONTINUE (C2), OPTIONS, QUIT (C3) while the page is up, the abort question's yes (C7) and no (C6) while it is. |
 

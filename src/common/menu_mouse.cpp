@@ -406,6 +406,7 @@ const UserBox kBoxes[] = {
     {"pausequit_yes", kPauseSig, kItem, 7, 0, 227.00f, 243.56f, 273.00f, 265.56f},
     // after a level: save / continue / replay / return to the menu, then the continue-without-saving question
     {"returnscreen_save", kReturnSig, kReturn, 0, 0, 235.67f, 169.30f, 285.67f, 198.30f},
+    {"returnscreen_continue", kReturnSig, kReturn, 1, 0, 235.33f, 210.74f, 329.33f, 237.74f},
     {"returnscreen_replay", kReturnSig, kReturn, 2, 0, 239.00f, 249.07f, 359.00f, 279.07f},
     {"returnscreen_returntomenu", kReturnSig, kReturn, 3, 0, 235.67f, 290.82f, 437.67f, 316.82f},
     {"continuewithoutsave_yes", kReturnSig, kReturnAnswer, 0, 0, 300.67f, 235.76f, 350.67f, 265.76f},
@@ -1169,7 +1170,7 @@ bool BoxLive(const Screen& s, const UserBox& b) {
         case kControllerOpt:
         case kAudioOpt:
         case kMedal: return true;
-        case kReturn: return SI(s, 0, 0x8C) == 0;
+        case kReturn: return SI(s, 0, 0x8C) == 0 && (b.a != 1 || SI(s, 0, 0x80) != 0);  // continue only when offered
         case kReturnAnswer: return SI(s, 0, 0x8C) != 0;
         case kItem: return ItemLive(s, b.a);
         case kToggle: return true;
