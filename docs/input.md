@@ -96,11 +96,12 @@ state 11 (put away, `DisablePlayerShoot`), then 12 (put-away animation 8001), th
 `PlayerForceToWeapon(var 12)` (`0x253A0`, `CycleWeapon(1, var 12)`), and plays the draw animation 8000. Script
 globals are the int array at thread `+8`.
 
-`src/game/hooks.cpp` reads the key each frame of the local player's trigger event (16 or 148, in the `0x2E850`
-override), picks the slot, and sends event 18 as the game does (`immediate` 0). Its `0x5C850` override then turns
+`src/game/hooks.cpp` reads the key each frame after the player controller (`0x61B70` override), picks the slot, and sends event 18 as the game does (`immediate` 0). Its `0x5C850` override then turns
 the next `CycleWeapon(dir, -1)` for that player into `CycleWeapon(dir, slot)`. When the script does not start the
 switch (states 11 to 13 within two frames), the request is dropped. No key works on a mounted gun or through a
-scope.
+scope. (The keys first ran in the trigger events 16/148: the controller sends release only while the last trigger value
+`+0x740` is not 0, which only a pull sets (`0x63968`, `0x63AB0`), so the keys did nothing until the first shot of a
+level.)
 
 ## Field of view
 

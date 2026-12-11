@@ -297,7 +297,9 @@ int Choose(uint8_t* base, uint32_t player, int category, int current) {
     return -1;
 }
 
-// each frame of the local player's script (its trigger events, 16 or 148): the weapon keys
+// each frame of the local player's controller (0x61B70 override below): the weapon keys. Not from the trigger events:
+// the game sends release (148) only while the last trigger value (+0x740) is not 0, which only a pull sets, so before
+// the first shot of a level the script gets neither 16 nor 148 in a frame
 void WeaponKeys(X86Context& ctx, uint8_t* base, uint32_t player, uint32_t object) {
     if (Read<uint32_t>(base, player + kPort) != 0) return;  // the keyboard is port 1
     int category = kbm::TakeWeaponCategory() - 1;  // every frame, so that it sees each press once
@@ -358,7 +360,18 @@ X86_FUNC(sub_0002E850) {
         }
         ::kernel::CallGuest(ctx, kBSObjectTriggerEvent, {object, kEventWeaponReady, 0, 0, 1});  // keeps eax
     }
+}
+
+// the player controller (vtable method, thiscall (delta), ret 4), each frame for each player: the weapon keys after it
+X86_EXTERN_FUNC(__imp__sub_00061B70);
+X86_FUNC(sub_00061B70) {
+    uint32_t player = ctx.ecx;
+    __imp__sub_00061B70(ctx, base);
+    uint32_t object = Read<uint32_t>(base, player + kScript);
+    if (!object) return;
+    uint32_t eax = ctx.eax;
     WeaponKeys(ctx, base, player, object);
+    ctx.eax = eax;
 }
 
 // Field of view (src/common/fov.cpp, docs/input.md). The camera's view setter (thiscall, ecx = the camera; horizontal
