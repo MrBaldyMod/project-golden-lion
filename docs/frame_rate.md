@@ -52,6 +52,7 @@ after the conversion, in fine frames only:
 | `0x6DE04` | tank AI update `0x6DDB0` | path node refresh countdown `+0x7E8` (60) | tanks never refresh their path nodes |
 | `0x5DDB5` | player sounds `0x5DC90` | landing sounds countdown `+0x73C` (1 or 10), took `(int)(delta + 0.5)` | above 120 the landing sounds never play |
 | `0x74C3B` | scene update | collision exclusions (scene `+0x118`, 12-byte entries, float countdown `+8`) | excluded pairs never collide again |
+| `0x432A5` | dynamic light update `0x43290` (vtable `0x12F9B8`) | animation frame `+0x94` (word), stepped by whole ticks; a one-shot light (template `+0x70` = 0) frees itself at its last frame (template `+0x72` frames). Found in play 2026-12-11 | explosion flashes (`0x96FE0` → `0x43760`, light `0x9BCE1511`) stayed lit for good, one more each grenade |
 
 Found in play (2026-12-08), not by the sweep:
 
@@ -62,8 +63,8 @@ Found in play (2026-12-08), not by the sweep:
 | `0x87C30`, `0x87DE0` overrides | typed mission text, landmark and time stamps (cdecl (delta)); timers `0x2EB018`, `0x2EB024` | a character once the timer passes 0.028 s, the timer reset and that frame adding nothing: every 3 ticks at 60. Now whole ticks, and a frame with none does not type | typed faster |
 
 Checked and not needing a fix in the Xbox build: the jaw (lip sync) update `0x5BD90` takes a float (the GameCube one
-took whole ticks); the animated light step (`CPropertyAnimLight::BeginUpdate` truncates on GameCube) has no
-truncation of its argument in the Xbox image. The other conversions the sweep found are angles, colours, sound
+took whole ticks). The dynamic light step does truncate (`0x43290`, missed by the first sweep; in the table above).
+The other conversions the sweep found are angles, colours, sound
 volumes and texture math.
 
 ## Not fixed, to watch in play

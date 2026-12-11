@@ -55,6 +55,10 @@ at = 0x74C3B  # scene: a collision exclusion's countdown
 call = "MohfExclusionTicks"
 
 [[hook]]
+at = 0x432A5  # dynamic light update: its animation frame step (an explosion's flash frees itself at its last frame)
+call = "MohfLightTicks"
+
+[[hook]]
 at = 0x99596  # weapon update: just fired, its refire timer set
 call = "MohfRefireTime"
 
