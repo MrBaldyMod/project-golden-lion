@@ -33,6 +33,9 @@ for %%f in (msvcp140 vcruntime140) do copy /y "%VCRUNTIME%\%%f.dll" "%OUT%\compi
 rem the art the game loads beside the exe (blood textures), if the resources folder is there
 set "RES="
 if exist resources\ set "RES=.\resources"
+rem the boot splash, shown beside the exe until the game window opens
+set "SPLASH="
+if exist splash.png set "SPLASH=.\splash.png"
 rem the compiler folder without its work folder: no game code goes in the zip, the first start builds it
 rem recomplauncher.json at the top beside the exe: RecompLauncher sets the game up and starts it from it
-7z a "%ZIP%" ".\%OUT%\%GAME_EXE%.exe" .\recomplauncher.json %RES% ".\%OUT%\release\assets" ".\%OUT%\compiler" ".\%OUT%\dxcompiler.dll" ".\%OUT%\dxil.dll" .\README.md "%SDK%\THIRD_PARTY.txt" "%VCRUNTIME%\msvcp140.dll" "%VCRUNTIME%\vcruntime140.dll" "%VCRUNTIME%\vcruntime140_1.dll" -xr!work
+7z a "%ZIP%" ".\%OUT%\%GAME_EXE%.exe" .\recomplauncher.json %SPLASH% %RES% ".\%OUT%\release\assets" ".\%OUT%\compiler" ".\%OUT%\dxcompiler.dll" ".\%OUT%\dxil.dll" .\README.md "%SDK%\THIRD_PARTY.txt" "%VCRUNTIME%\msvcp140.dll" "%VCRUNTIME%\vcruntime140.dll" "%VCRUNTIME%\vcruntime140_1.dll" -xr!work
