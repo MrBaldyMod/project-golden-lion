@@ -97,6 +97,11 @@ call = "MohfAemsFull"
 at = 0xBEE70  # SNDstop: a sound stopped (XBE_SOUND_LOG=1 logs who)
 call = "MohfSoundStop"
 
+# by hand, docs/input.md "Floor gaps": stuck over a gap in the floor (src/common/floor_check.cpp)
+[[hook]]
+at = 0x64014  # player CommitUpdate: esi = the floor line test's result (1 = nothing below, the move is undone)
+call = "MohfFloorCheck"
+
 [functions]
 0x12575C = ""  # by hand: XPP code reached only through the pointer at 0x1255CC (XPP_MemoryUnitType + 0x14)
 
