@@ -11,6 +11,7 @@
 //   0x6DE04  tank AI: path node refresh countdown +0x7E8 (60 ticks)
 //   0x5DDB5  player landing sounds countdown +0x73C (1 or 10 ticks), rounded rather than truncated
 //   0x74C3B  scene collision exclusions (scene +0x118, 12-byte entries, float countdown at +8)
+//   0x432A5  dynamic light animation frames +0x94 (a one-shot light, e.g. an explosion's flash, frees itself at the end)
 // Without them the fuse, the countdowns and the pause screen's fades stood still at frames shorter than a tick.
 // Also here: the typed mission text's pace (TypeStamp, 0x87C30/0x87DE0 overrides in src/game/hooks.cpp) and the
 // refire time after a shot (0x99596). The animation blend weight step (0x39FD0) is overridden in hooks.cpp.
@@ -225,6 +226,11 @@ void MohfExclusionTicks(X86Context& ctx, uint8_t* base) {
     uint32_t a = framerate::Read32(base, ctx.edi), b = framerate::Read32(base, ctx.edi + 4);
     Replace(ctx, base, kExclusion, a * 31 + b, ctx.esp + 0x48);
 }
+
+// dynamic light update (0x43290, thiscall (delta); vtable 0x12F9B8), 0x432A5: its animation's frame steps (esi = the
+// light, the delta at [ebp+8]). A one-shot light (explosion flash) frees itself at its last frame; at 0 steps a frame it
+// stayed in the level for good
+void MohfLightTicks(X86Context& ctx, uint8_t* base) { Replace(ctx, base, kLight, ctx.esi, ctx.ebp + 8); }
 
 // weapon update (0x99400, thiscall (delta, ...)), 0x99596: the weapon has just fired (0x98B50 added its refire delay
 // to the timer +0x2D4). The firing frame's delta is never taken off the timer, so a shot takes the delay plus one

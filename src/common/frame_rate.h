@@ -21,7 +21,7 @@ bool Fine();  // this frame's delta is fractional: in play with a limit above 60
 // whole ticks of dt with key's remainder carried from its last call (for code that truncates the delta)
 uint32_t Whole(uint64_t key, float dt);
 void Borrow(uint64_t key);  // takes a tick from key's remainder ahead of time (it goes below 0, Whole repays it)
-enum Site : uint64_t { kLevelTimer = 1, kPause, kFuse, kTank, kLanding, kExclusion, kWeight, kLandmark, kTimeStamp };
+enum Site : uint64_t { kLevelTimer = 1, kPause, kFuse, kTank, kLanding, kExclusion, kWeight, kLandmark, kTimeStamp, kLight };
 inline uint64_t Key(Site site, uint32_t object) { return (uint64_t(site) << 32) | object; }
 
 // a stamp of the typed mission text (0x87C30 landmark, 0x87DE0 time; cdecl (delta)): in fine frames it gets whole
