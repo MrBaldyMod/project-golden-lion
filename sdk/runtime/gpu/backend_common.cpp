@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <cwchar>
+#include <unordered_map>
 #include <vector>
 
 #include "app/app.h"
@@ -250,15 +251,47 @@ uint8_t ShadowDepthKind(uint32_t format) { return format == kFmtD16 || format ==
 // bytes per row of a 32 bit surface in guest memory, rounded to 64
 uint32_t GuestPitch(uint32_t width) { return (width * 4 + 63) & ~63u; }
 
+namespace {
+
+// Hash's mix in four independent chains, 64 bytes a step: Hash is one chain, each step waiting for the multiply
+// before it, and MemSig runs over every texture each frame. A signature, compared only with this function's own
+// results (Hash keys the disk shader cache, so it stays as it is)
+uint64_t SigHash(const uint8_t* b, size_t n, uint64_t h) {
+    constexpr uint64_t k0 = 0x9E3779B97F4A7C15ull, k1 = 0xE7037ED1A0B428DBull, k2 = 0x8EBC6AF09C88C6E3ull,
+                       k3 = 0x589965CC75374CC3ull;
+    auto mix = [](uint64_t a, uint64_t c) {
+        unsigned __int128 r = static_cast<unsigned __int128>(a) * c;
+        return uint64_t(r) ^ uint64_t(r >> 64);
+    };
+    uint64_t s0 = h ^ k0, s1 = h ^ k1, s2 = h ^ k2, s3 = h ^ k3;
+    size_t i = 0;
+    for (; i + 64 <= n; i += 64) {
+        uint64_t x[8];
+        std::memcpy(x, b + i, 64);
+        s0 = mix(x[0] ^ k1, x[1] ^ s0);
+        s1 = mix(x[2] ^ k2, x[3] ^ s1);
+        s2 = mix(x[4] ^ k3, x[5] ^ s2);
+        s3 = mix(x[6] ^ k0, x[7] ^ s3);
+    }
+    uint64_t sig = mix(s0 ^ k2, s1) ^ mix(s2 ^ k3, s3);
+    return i < n ? Hash(b + i, n - i, sig) : sig;
+}
+
+}  // namespace
+
 uint64_t MemSig(uint32_t data, uint32_t total) {
-    const uint8_t* p = static_cast<const uint8_t*>(kernel::HostPtr(data));
-    uint64_t sig = Hash(&total, sizeof(total));
     g_perf.sigs++;
     g_perf.sig_bytes += total <= kSigWholeMax ? total : kSigSamples * kSigSampleBytes;
-    if (total <= kSigWholeMax) return Hash(p, total, sig);
+    return MemSigQuiet(data, total);
+}
+
+uint64_t MemSigQuiet(uint32_t data, uint32_t total) {
+    const uint8_t* p = static_cast<const uint8_t*>(kernel::HostPtr(data));
+    uint64_t sig = Hash(&total, sizeof(total));
+    if (total <= kSigWholeMax) return SigHash(p, total, sig);
     for (uint32_t i = 0; i < kSigSamples; i++) {
         const uint8_t* sample = p + uint64_t(total - kSigSampleBytes) * i / (kSigSamples - 1);
-        sig = Hash(sample, kSigSampleBytes, sig);
+        sig = SigHash(sample, kSigSampleBytes, sig);
     }
     return sig;
 }
@@ -277,6 +310,10 @@ bool Changed(const TargetBase& t) {
 
 // a lock alone proves nothing, reads lock too: only changed bytes mean the CPU wrote it
 bool LatchCpuWrite(TargetBase& t) {
+    // checked every draw: no lock while nothing anywhere was marked since this target's last check
+    uint64_t latest = LatestEpoch();
+    if (latest == t.latest_seen) return false;
+    t.latest_seen = latest;
     uint64_t e = DirtyEpoch(t.data);
     if (e <= t.epoch) return false;
     t.epoch = e;
@@ -334,8 +371,17 @@ TexKind TextureKind(const TextureDesc& d) {
     return kTex2D;
 }
 
-// a P8 texture is decoded with the stage's palette: 256 colours, fewer by the size code in the top two bits
-void ReadStagePalette(const State& s, int stage, const TextureDesc& d, StagePalette& palette) {
+// a P8 texture is decoded with the stage's palette: 256 colours, fewer by the size code in the top two bits. Read once
+// a frame (frame: the renderer's present count), and again within it after a lock of the palette (the XDK's lock waits
+// for the draws before it): a frame's draws all used to copy and hash the same 1 KB
+void ReadStagePalette(const State& s, int stage, const TextureDesc& d, StagePalette& palette, uint64_t frame) {
+    struct Cached {
+        uint64_t frame = ~0ull;
+        uint64_t latest = 0, epoch = 0;  // LatestEpoch at the last check, the palette's DirtyEpoch when read
+        uint64_t hash = 0;
+        uint32_t colours[256] = {};
+    };
+    static std::unordered_map<uint64_t, Cached> cache;  // by address and size code; the render thread's
     constexpr uint32_t kFmtP8 = 0x0B;          // D3DFMT_P8
     constexpr uint32_t kPaletteCommon = 0;     // D3DPalette: Common, its top two bits the size code
     constexpr uint32_t kPaletteData = 4;       // D3DPalette: Data, physical address of the colours
@@ -344,9 +390,32 @@ void ReadStagePalette(const State& s, int stage, const TextureDesc& d, StagePale
     uint32_t header = s.palettes[size_t(stage)];
     palette.va = mem::VirtualFromPhysical(kernel::R32(header + kPaletteData));
     uint32_t size_code = kernel::R32(header + kPaletteCommon) >> kPaletteSizeShift;
-    size_t bytes = (std::size(palette.colours) >> size_code) * sizeof(uint32_t);
-    std::memcpy(palette.colours, kernel::HostPtr(palette.va), bytes);
-    palette.hash = Hash(palette.colours, sizeof(palette.colours));
+    // the elements stay put: the last one found is kept in front of the map
+    static uint64_t last_key = ~0ull;
+    static Cached* last = nullptr;
+    uint64_t key = uint64_t(palette.va) << 2 | size_code;
+    if (key != last_key) {
+        last = &cache[key];
+        last_key = key;
+    }
+    Cached& c = *last;
+    bool read = c.frame != frame;
+    // something was locked since: the palette, when its own epoch moved
+    uint64_t latest = LatestEpoch();
+    if (latest != c.latest) {
+        c.latest = latest;
+        uint64_t epoch = DirtyEpoch(palette.va);
+        read |= epoch != c.epoch;
+        c.epoch = epoch;
+    }
+    if (read) {
+        c.frame = frame;
+        size_t bytes = (std::size(c.colours) >> size_code) * sizeof(uint32_t);
+        std::memcpy(c.colours, kernel::HostPtr(palette.va), bytes);
+        c.hash = Hash(c.colours, sizeof(c.colours));
+    }
+    palette.colours = c.colours;
+    palette.hash = c.hash;
 }
 
 uint32_t SimpleState(const State& s, uint32_t method) {
@@ -651,12 +720,28 @@ void LogPerf() {
         Perf& p = g_perf;
         double n = double(perf_frames);
         double host = p.draw + p.clear + p.copy + p.present + p.sync;
-        LOGI("perf: %.1f fps %.2f ms/frame | host %.2f (draw %.2f: assemble %.2f bind %.2f [check %.2f, upload %.2f] "
+        // the summary: which of the title's thread, the render thread and the GPU sets the frame rate
+        {
+            double tf = double(std::max<uint64_t>(g_perf_title_frames.exchange(0), 1));
+            double title = g_perf_title_ns.exchange(0) / tf / 1e6;
+            double rec = g_perf_capture_ns.load() / tf / 1e6, wait = g_perf_wait_ns.load() / tf / 1e6;
+            double pace = g_perf_pace_ns.exchange(0) / tf / 1e6;
+            double idle = g_perf_render_idle_ns.exchange(0) / n / 1e6;
+            double gpu_ms = p.gpu_frames ? p.gpu / double(p.gpu_frames) : -1;
+            double prep = g_perf_prep_busy_ns.exchange(0) / n / 1e6;
+            double used = double(g_perf_prep_used.exchange(0)), stale = double(g_perf_prep_stale.exchange(0));
+            LOGR("perf: %.1f fps | title %.2f ms/frame: game %.2f, recording %.2f, waiting %.2f, cap %.2f | render "
+                 "thread busy %.2f, idle %.2f | prep thread busy %.2f, %.0f%% of draws taken, %.0f%% made again | "
+                 "gpu %.2f ms | %.0f draws",
+                 n * 1000.0 / el, title, title - rec - wait - pace, rec, wait, pace, el / n - idle, idle, prep,
+                 p.draws ? used * 100 / p.draws : 0.0, p.draws ? stale * 100 / p.draws : 0.0, gpu_ms, p.draws / n);
+        }
+        LOGR("perf: %.1f fps %.2f ms/frame | host %.2f (draw %.2f: assemble %.2f bind %.2f [check %.2f, upload %.2f] "
              "compile %.2f; clear %.2f copy %.2f sync %.2f present %.2f [swap %.2f wait %.2f]) other %.2f",
              n * 1000.0 / el, el / n, host / n, p.draw / n, p.assemble / n, p.bind / n, p.sig / n, p.texup / n,
              p.compile / n, p.clear / n, p.copy / n, p.sync / n, p.present / n, p.swap / n, p.wait / n,
              (el - host) / n);
-        LOGI("perf: title thread per frame: recording %.2f ms, waiting %.2f ms (%.1f waits: read-back %.2f "
+        LOGR("perf: title thread per frame: recording %.2f ms, waiting %.2f ms (%.1f waits: read-back %.2f "
              "resource %.2f fence %.2f flush %.2f copy %.2f, next frame %.2f) | read-backs waited for: %.1f lock, "
              "%.1f NOOVERWRITE",
              g_perf_capture_ns.exchange(0) / n / 1e6, g_perf_wait_ns.exchange(0) / n / 1e6,
@@ -665,7 +750,7 @@ void LogPerf() {
              g_perf_wait_kind_ns[3].exchange(0) / n / 1e6, g_perf_wait_kind_ns[4].exchange(0) / n / 1e6,
              g_perf_wait_kind_ns[5].exchange(0) / n / 1e6, g_perf_sync_block.exchange(0) / n,
              g_perf_sync_late.exchange(0) / n);
-        LOGI("perf: per frame %.0f draws (%.0f raw) %.0fk verts %.1f MB upload %.1f overflow | %.0f checks %.2f MB "
+        LOGR("perf: per frame %.0f draws (%.0f raw) %.0fk verts %.1f MB upload %.1f overflow | %.0f checks %.2f MB "
              "hashed | %.1f tex uploads %.2f MB, %.1f new tex, %.1f new targets, %.1f target uploads, %.1f shrinks, "
              "%.1f read-backs %.1f late | %llu shaders %llu psos this second",
              p.draws / n, p.raw / n, p.verts / n / 1000.0, p.upload / n / 1048576.0, p.overflow / n, p.sigs / n,

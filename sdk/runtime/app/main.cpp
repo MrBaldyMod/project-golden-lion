@@ -22,6 +22,7 @@
 
 #include "app/app.h"
 #include "core/hitch.h"
+#include "core/profiler.h"
 #include "core/input.h"
 #include "core/log.h"
 #include "gpu/backend.h"
@@ -133,6 +134,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == VK_F3) DumpThreads();
             // XBE_HITCH: F8 writes the last seconds' events, a held key only once
             if (wp == VK_F8 && !(lp & 0x40000000)) hitch::Mark();
+            // XBE_PERF: F6 starts and ends a sampling profile
+            if (wp == VK_F6 && !(lp & 0x40000000)) prof::Toggle();
             return 0;
         case WM_ACTIVATE:
             if (LOWORD(wp) == WA_INACTIVE) {

@@ -11,6 +11,15 @@ inline bool Perf() {
     return on;
 }
 
+// XBE_PERF=2: also the timers inside each draw (assemble, bind, check), which cost the render thread a few percent
+inline bool PerfDetail() {
+    static const bool on = [] {
+        const char* v = std::getenv("XBE_PERF");
+        return v && std::atoi(v) >= 2;
+    }();
+    return on;
+}
+
 // XBE_CAPTURE_DIR: where F3 saves a frame, empty: F3 does not capture
 inline const std::filesystem::path& CaptureDir() {
     static const std::filesystem::path dir = [] {

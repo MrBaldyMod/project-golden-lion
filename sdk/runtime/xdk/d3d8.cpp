@@ -228,10 +228,17 @@ uint32_t NewSurface(uint32_t w, uint32_t h, uint32_t fmt, uint32_t bpp) {
 }
 
 void SyncDeferred() {
-    // deferred states live in the title's memory, the inline SetRenderState and SetTextureStageState write them
-    for (uint32_t i = gpu::kRsDeferredFirst; i < gpu::kRsComplexFirst; i++) g_state.rs[i] = R32(kRenderState + i * 4);
-    for (int s = 0; s < 4; s++)
-        for (uint32_t i = 0; i < gpu::kTssBumpEnvMat00; i++) g_state.tss[s][i] = R32(kTextureState + (s * kStageStates + i) * 4);
+    // deferred states live in the title's memory, the inline SetRenderState and SetTextureStageState write them; read
+    // before each draw, marked for the render thread only when they changed
+    auto sync = [](uint32_t* dst, uint32_t src, size_t words) {
+        const void* p = HostPtr(src);
+        if (!std::memcmp(dst, p, words * 4)) return;
+        std::memcpy(dst, p, words * 4);
+        gpu::MarkState(gpu::kDirtyRsTss);
+    };
+    sync(&g_state.rs[gpu::kRsDeferredFirst], kRenderState + gpu::kRsDeferredFirst * 4,
+         gpu::kRsComplexFirst - gpu::kRsDeferredFirst);
+    for (int s = 0; s < 4; s++) sync(g_state.tss[s].data(), kTextureState + s * kStageStates * 4, gpu::kTssBumpEnvMat00);
 }
 
 float ZScale(const gpu::Surface& zs) {
@@ -245,10 +252,13 @@ bool g_own_constants = false;  // D3DSCM_NORESERVEDCONSTANTS: c-38 and c-37 are 
 void UpdateViewportConstants() {
     auto& v = g_state.viewport;
     g_state.zscale = ZScale(g_state.zs);
+    gpu::MarkState(gpu::kDirtyTail | gpu::kDirtyPscView);
     float hw = v.w * 0.5f, hh = v.h * 0.5f;
     if (!g_own_constants) {
         g_state.vsc[58] = {hw, -hh, (v.max_z - v.min_z) * g_state.zscale, 0};
         g_state.vsc[59] = {v.x + g_state.ss_offset_x + hw, v.y + g_state.ss_offset_y + hh, v.min_z * g_state.zscale, 0};
+        gpu::MarkVsc(58);
+        gpu::MarkVsc(59);
     }
     // the viewport as the library's SetViewport stores it, for inlined readers
     if (XDK_CDevice_Viewport != xdk::kUnknown) {
@@ -264,6 +274,7 @@ void UpdateViewportConstants() {
 
 void SetComplex(uint32_t rs, uint32_t v) {
     g_state.rs[rs] = v;
+    gpu::MarkState(gpu::kDirtyRsTss);
     W32(kRenderState + rs * 4, v);
 }
 
@@ -313,6 +324,7 @@ void SetFrameBuffers(const char* caller, uint32_t pp) {
         }
     }
     g_state.viewport = {0, 0, w, h, 0.0f, 1.0f};
+    gpu::MarkState(gpu::kDirtyPscView);
     SetDev(kDevRenderTarget, g_buffers[1]);
     SetDev(kDevDepth, g_depth);
     SetDev(kDevBackBuffer, g_buffers[1]);
@@ -394,6 +406,8 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
     g_state = gpu::State{};
     gpu::MarkAllSimple();
     gpu::g_simple_tracked = true;
+    gpu::g_vsc_tracked = true;
+    gpu::g_state_tracked = true;
     SetFrameBuffers("CreateDevice", a[4]);
     // 60 Hz, widescreen
     if (XDK_CDevice_DisplayFlags != xdk::kUnknown) SetDev(XDK_CDevice_DisplayFlags, 0x400000 | (app::Widescreen() ? 0x10000 : 0));
@@ -602,6 +616,7 @@ HLE_STDCALL(D3DDevice_SetRenderTarget, 2) {
     uint32_t w, h;
     gpu::SurfaceSize(g_state.rt, w, h);
     g_state.viewport = {0, 0, w, h, 0.0f, 1.0f};
+    gpu::MarkState(gpu::kDirtyPscView);
     UpdateViewportConstants();
     return 0;
 }
@@ -661,7 +676,14 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
     }
     Walk(Dev(kDevPush));  // reports asked for at the end of the frame
     if (g_backend) g_backend->Present(SurfaceOf(g_buffers[1]));
-    app::Pace();
+    if (diag::Perf()) {
+        auto pace = std::chrono::steady_clock::now();
+        app::Pace();
+        gpu::g_perf_pace_ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                            std::chrono::steady_clock::now() - pace).count());
+    } else {
+        app::Pace();
+    }
     // like the XDK, the surfaces stay put and their memory rotates: titles keep back buffer pointers and copy its data
     uint32_t last = g_buffers[g_buffer_count - 1], data = R32(last + 4), lk = R32(last + 8);
     for (uint32_t i = g_buffer_count - 1; i > 0; i--) {
@@ -708,6 +730,7 @@ HLE_STDCALL(D3DDevice_SetViewport, 1) {
     // null keeps the stored viewport, as the library does
     if (v) g_state.viewport = {R32(v), R32(v + 4), R32(v + 8), R32(v + 12), GF(v + 16), GF(v + 20)};
     g_state.scissor_count = 0;
+    gpu::MarkState(gpu::kDirtyPscView | gpu::kDirtyScissor);
     UpdateViewportConstants();
     return 0;
 }
@@ -716,12 +739,14 @@ HLE_STDCALL(D3DDevice_SetScissors, 3) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     g_state.scissor_count = std::min<uint32_t>(a[0], 8);
     for (uint32_t i = 0; i < g_state.scissor_count * 4; i++) g_state.scissors[i] = R32(a[2] + i * 4);
+    gpu::MarkState(gpu::kDirtyScissor);
     return 0;
 }
 
 HLE_STDCALL(D3DDevice_SetScreenSpaceOffset, 2) {
     g_state.ss_offset_x = ArgF(a, 0);
     g_state.ss_offset_y = ArgF(a, 1);
+    gpu::MarkState(gpu::kDirtyTail);
     UpdateViewportConstants();
     return 0;
 }
@@ -783,25 +808,30 @@ COMPLEX_STATE(DoNotCullUncompressed, gpu::kRsDoNotCullUncompressed)
 
 HLE_STDCALL(D3DDevice_SetTextureState_TexCoordIndex, 2) {
     g_state.tss[a[0] & 3][gpu::kTssTexCoordIndex] = a[1];
+    gpu::MarkState(gpu::kDirtyRsTss);
     W32(kTextureState + ((a[0] & 3) * kStageStates + gpu::kTssTexCoordIndex) * 4, a[1]);
     return 0;
 }
 HLE_STDCALL(D3DDevice_SetTextureState_BumpEnv, 3) {
     if (a[1] >= gpu::kTssBumpEnvMat00 && a[1] <= gpu::kTssBumpEnvLOffset) g_state.tss[a[0] & 3][a[1]] = a[2];
+    gpu::MarkState(gpu::kDirtyRsTss);
     return 0;
 }
 HLE_STDCALL(D3DDevice_SetTextureState_BorderColor, 2) {
     g_state.tss[a[0] & 3][gpu::kTssBorderColor] = a[1];
+    gpu::MarkState(gpu::kDirtyRsTss);
     return 0;
 }
 HLE_STDCALL(D3DDevice_SetTextureState_ColorKeyColor, 2) {
     g_state.tss[a[0] & 3][gpu::kTssColorKeyColor] = a[1];
+    gpu::MarkState(gpu::kDirtyRsTss);
     return 0;
 }
 HLE_STDCALL(D3DDevice_SetTextureStageStateNotInline, 3) {
     uint32_t stage = a[0] & 3, type = a[1], v = a[2];
     if (type < gpu::kTssCount) {
         g_state.tss[stage][type] = v;
+        gpu::MarkState(gpu::kDirtyRsTss);
         W32(kTextureState + (stage * kStageStates + type) * 4, v);
     }
     return 0;
@@ -815,11 +845,13 @@ HLE_STDCALL(D3DDevice_SetTransform, 2) {
     std::memcpy(HostPtr(kDevice + kDevTransforms + t * 64), HostPtr(a[1]), 64);
     uint32_t pc = t < 2 ? t + 2 : t < 6 ? t + 14 : t + 250;
     std::memcpy(g_state.transforms[pc].data(), HostPtr(a[1]), 64);
+    gpu::MarkState(gpu::kDirtyTransform);
     return 0;
 }
 
 HLE_STDCALL(D3DDevice_SetMaterial, 1) {
     std::memcpy(g_state.material.data(), HostPtr(a[0]), 17 * 4);
+    gpu::MarkState(gpu::kDirtyTail);
     return 0;
 }
 
@@ -829,6 +861,7 @@ HLE_WRAP(D3DDevice_SetLight, 2) {
     if (i < 8 && l) {
         std::lock_guard<std::recursive_mutex> lock(g_lock);
         std::memcpy(g_state.lights[i].data(), HostPtr(l), 26 * 4);
+        gpu::MarkState(gpu::kDirtyTail);
     }
 }
 HLE_WRAP(D3DDevice_LightEnable, 2) {
@@ -836,6 +869,7 @@ HLE_WRAP(D3DDevice_LightEnable, 2) {
     if (i < 8) {
         std::lock_guard<std::recursive_mutex> lock(g_lock);
         g_state.light_enable = on ? g_state.light_enable | 1u << i : g_state.light_enable & ~(1u << i);
+        gpu::MarkState(gpu::kDirtyTail);
     }
 }
 
@@ -981,7 +1015,10 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
             g_state.vs = it->second;
             // constants declared with the shader load when it is selected
             for (auto& [reg, v] : it->second->constants)
-                if (reg < 192) g_state.vsc[reg] = v;
+                if (reg < 192) {
+                    g_state.vsc[reg] = v;
+                    gpu::MarkVsc(reg);
+                }
         } else {
             LOG_FIRST(8, "d3d: SetVertexShader with unknown handle %08X", h);
         }
@@ -991,25 +1028,37 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1Fast, 0) {
     uint32_t reg = a[0];
-    if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
+    if (reg < 192) {
+        std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
+        gpu::MarkVsc(reg);
+    }
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1, 0) {
     uint32_t reg = a[0];
-    if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
+    if (reg < 192) {
+        std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
+        gpu::MarkVsc(reg);
+    }
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant4, 0) {
     uint32_t reg = a[0], src = a[1];
-    for (uint32_t i = 0; i < 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
+    for (uint32_t i = 0; i < 4 && reg + i < 192; i++) {
+        std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
+        gpu::MarkVsc(reg + i);
+    }
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstantNotInlineFast, 1) {
     uint32_t reg = a[0], src = a[1], dwords = a[2];
-    for (uint32_t i = 0; i < dwords / 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
+    for (uint32_t i = 0; i < dwords / 4 && reg + i < 192; i++) {
+        std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
+        gpu::MarkVsc(reg + i);
+    }
     return 0;
 }
 
@@ -1214,6 +1263,7 @@ HLE_STDCALL(D3DDevice_SetPixelShaderConstant, 3) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     uint32_t reg = a[0], src = a[1], n = a[2];
     for (uint32_t i = 0; i < n && reg + i < 16; i++) std::memcpy(g_state.psc[reg + i].data(), HostPtr(src + i * 16), 16);
+    gpu::MarkState(gpu::kDirtyPscView);
     gpu::ApplyPixelConstants(g_state, reg, n);
     gpu::MarkAllSimple();  // it writes the combiner constants into simple
     return 0;
@@ -1406,6 +1456,7 @@ bool ApplyConstant(uint32_t m, uint32_t v) {
     if (m < kConstantData || m >= kConstantDataEnd) return false;
     if (g_constant_register < kConstantRegisters) {
         std::memcpy(&g_state.vsc[g_constant_register][g_constant_component], &v, 4);
+        gpu::MarkVsc(g_constant_register);
     }
     if (++g_constant_component == 4) {
         g_constant_component = 0;

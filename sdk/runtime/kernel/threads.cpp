@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <memory>
 
+#include "core/profiler.h"
 #include "kernel/kernel.h"
 
 #define WIN32_LEAN_AND_MEAN
@@ -92,6 +93,7 @@ void NameHostThread(const char* name) {
     using Fn = HRESULT(WINAPI*)(HANDLE, PCWSTR);
     static Fn set = reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription")));
     if (set) set(GetCurrentThread(), w);
+    prof::RegisterThread(name);
 }
 
 // recompiled code nests host frames as deep as the guest's calls, give it room

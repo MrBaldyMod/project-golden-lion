@@ -2018,7 +2018,7 @@ VkImageView VulkanBackend::BindGuestTexture(const State& s, int stage, const Tex
                                             DrawTextures& stages) {
     TexInfo& info = stages.info[stage];
     StagePalette palette;
-    ReadStagePalette(s, stage, d, palette);
+    ReadStagePalette(s, stage, d, palette, presents_);
     const uint64_t key = uint64_t(palette.va) << 32 | d.data;
     const uint32_t* colours = palette.va ? palette.colours : nullptr;
     Tex& tx = textures_[key];
@@ -2452,7 +2452,7 @@ void VulkanBackend::CaptureTextures(const State& s, const DrawTextures& stages) 
                 tg ? " target" : "", view ? "" : " unbound");
         if (!view || tg || stages.info[i].kind != kTex2D || !cap_.seen.insert(d.data).second) continue;
         StagePalette palette;
-        ReadStagePalette(s, i, d, palette);
+        ReadStagePalette(s, i, d, palette, presents_);
         cap_tex_.push_back({uint64_t(palette.va) << 32 | d.data, d.data, d.width, d.height});
     }
 }
