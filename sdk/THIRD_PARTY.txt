@@ -66,6 +66,11 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 
 
+D3DCompiler 47 (d3dcompiler_47.dll), Copyright (c) Microsoft Corporation, beside the executable: from the
+Windows SDK's redistributable files (Redist\D3D\x64), distributed under the Windows SDK license terms. Used
+only under Wine/Proton; on Windows the system's own copy is used.
+
+
 DirectX Shader Compiler v1.8.2505.1 (https://github.com/microsoft/DirectXShaderCompiler), dxcompiler.dll and dxil.dll
 beside the executables, for the Vulkan renderer
 
