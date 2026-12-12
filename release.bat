@@ -12,6 +12,10 @@ set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -property installationPath`) do set "VSDIR=%%i"
 for /d %%v in ("%VSDIR%\VC\Redist\MSVC\1*") do for /d %%c in ("%%v\x64\Microsoft.VC*.CRT") do set "VCRUNTIME=%%c"
 if not exist "%VCRUNTIME%\vcruntime140.dll" (echo Visual C++ runtime not found: install Visual Studio with the C++ workload & exit /b 1)
+rem Microsoft's HLSL compiler from the Windows SDK's redistributables: Linux players' Wine/Proton loads it in place of
+rem its own (WINEDLLOVERRIDES in recomplauncher.json); Windows keeps using its own copy
+set "D3DCOMPILER=%ProgramFiles(x86)%\Windows Kits\10\Redist\D3D\x64\d3dcompiler_47.dll"
+if not exist "%D3DCOMPILER%" (echo d3dcompiler_47.dll not found in the Windows SDK's Redist\D3D\x64: install the Windows SDK & exit /b 1)
 if not exist "%OUT%\%GAME_EXE%.exe" call build.bat || exit /b 1
 rem the local dev tools (src\dev, MOHF_DEV) never go in a release: neither the setting nor their code in the exe
 findstr /b /c:"MOHF_DEV:BOOL=ON" "%OUT%\CMakeCache.txt" >nul 2>nul && (echo %OUT% has MOHF_DEV=ON: configure it with -DMOHF_DEV=OFF and build again. & exit /b 1)
@@ -38,4 +42,4 @@ set "SPLASH="
 if exist splash.png set "SPLASH=.\splash.png"
 rem the compiler folder without its work folder: no game code goes in the zip, the first start builds it
 rem recomplauncher.json at the top beside the exe: RecompLauncher sets the game up and starts it from it
-7z a "%ZIP%" ".\%OUT%\%GAME_EXE%.exe" .\recomplauncher.json %SPLASH% %RES% ".\%OUT%\release\assets" ".\%OUT%\compiler" ".\%OUT%\dxcompiler.dll" ".\%OUT%\dxil.dll" .\README.md "%SDK%\THIRD_PARTY.txt" "%VCRUNTIME%\msvcp140.dll" "%VCRUNTIME%\vcruntime140.dll" "%VCRUNTIME%\vcruntime140_1.dll" -xr!work
+7z a "%ZIP%" ".\%OUT%\%GAME_EXE%.exe" .\recomplauncher.json %SPLASH% %RES% ".\%OUT%\release\assets" ".\%OUT%\compiler" ".\%OUT%\dxcompiler.dll" ".\%OUT%\dxil.dll" "%D3DCOMPILER%" .\README.md "%SDK%\THIRD_PARTY.txt" "%VCRUNTIME%\msvcp140.dll" "%VCRUNTIME%\vcruntime140.dll" "%VCRUNTIME%\vcruntime140_1.dll" -xr!work
