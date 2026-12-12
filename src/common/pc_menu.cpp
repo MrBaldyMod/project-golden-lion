@@ -305,6 +305,8 @@ void SaveAll() {
         {"", "fps_top_right", fpsdisplay::g_top_right ? "true" : "false"},
         {"", "tv_safe_area", g_tv_safe_area ? "true" : "false"},
         {"", "fov", std::to_string(fov::Degrees())},
+        {"", "fixed_fov", fov::g_fixed ? "true" : "false"},
+        {"", "fixed_fov_guns_only", fov::g_fixed_guns_only ? "true" : "false"},
         {"", "widescreen", widescreen::g_enabled ? "true" : "false"},
         {"", "hud_edges", widescreen::g_hud_edges ? "true" : "false"},
         {"", "max_decals", std::to_string(decals::g_max)},
@@ -493,6 +495,24 @@ std::vector<Row> Rows(int tab) {
                                 g_changed = true;
                             },
                             nullptr});
+            rows.push_back({"Fixed FOV in scenes",
+                            "On: cutscenes and mounted guns show the game's own 70, then your field of view comes "
+                            "back. Off: your field of view everywhere.",
+                            [] { return std::string(fov::g_fixed ? "On" : "Off"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(fov::g_fixed).store(!fov::g_fixed);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Mounted guns only",
+                            "Yes: only mounted guns show 70; cutscenes keep your field of view. Does nothing while "
+                            "Fixed FOV in scenes is Off.",
+                            [] { return std::string(fov::g_fixed_guns_only ? "Yes" : "No"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(fov::g_fixed_guns_only).store(!fov::g_fixed_guns_only);
+                                g_changed = true;
+                            },
+                            nullptr, 14});
             rows.push_back({"Widescreen",
                             "16:9 shows more to the sides in play, with the same height and nothing stretched; the "
                             "HUD and menus keep their shape in the middle. 4:3 is the console's picture with bars "

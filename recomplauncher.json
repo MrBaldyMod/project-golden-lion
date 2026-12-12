@@ -102,6 +102,25 @@
       "defaults": { "fov": "70" }
     },
     {
+      "id": "fixed_fov", "label": "Fixed FOV in scenes", "group": "Display",
+      "help": "Cutscenes and mounted guns show the game's own 70, then your field of view comes back.",
+      "choices": [
+        { "label": "On", "set": { "fixed_fov": "true" } },
+        { "label": "Off", "set": { "fixed_fov": "false" } }
+      ],
+      "defaults": { "fixed_fov": "true" }
+    },
+    {
+      "id": "fixed_fov_guns_only", "label": "Mounted guns only", "group": "Display",
+      "help": "Only mounted guns show 70; cutscenes keep your field of view.",
+      "choices": [
+        { "label": "Yes", "set": { "fixed_fov_guns_only": "true" } },
+        { "label": "No", "set": { "fixed_fov_guns_only": "false" } }
+      ],
+      "defaults": { "fixed_fov_guns_only": "false", "fixed_fov": "true" },
+      "when": { "fixed_fov": "true" }
+    },
+    {
       "id": "render_percent", "label": "Render resolution", "group": "Display",
       "help": "The 3D picture's size, in percent of your screen's height. Above 100 is smoother but costs more GPU time.",
       "slider": { "key": "render_percent", "min": 50, "max": 200, "step": 10, "format": "%.0f" },

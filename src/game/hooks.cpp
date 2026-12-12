@@ -406,6 +406,34 @@ void KeepGameTan(uint32_t camera, float game) {
     }
     if (free_slot) *free_slot = {camera, game};
 }
+
+// fixed_fov (fov.h): the fov a player camera's call shows. A cutscene is a scene where the player has no control of
+// the view: the player update reads the look actions only while +0x4E6 bit 0x80 is set (0x630C7, 0x6243E). It is
+// cleared when a script attaches the player to a prop with the weapon hidden (AttachPlayerToProp 0x23D10; the D-Day
+// boat ride) and set again by the detach (0x5957F), and also cleared by the death sequence (0x60A50), which sets
+// +0x4E7 bit 2 (dead) as well: the death view keeps the setting. The letterbox (DisplayLetterbox 0x211A0, player 1's
+// byte +0x11E8) counts too. A mounted gun is +0x4E6 bit 1. The calls from 0x64176 / 0x4428C set the player's own
+// camera (player +0x7C0); the main camera's (0x44371) follows player 1.
+constexpr uint32_t kLetterbox = 0x11E8, kPlayerCamera = 0x7C0, kFlagsE7 = 0x4E7;
+constexpr uint8_t kMounted = 1, kHasControl = 0x80, kDead = 2;
+float FovShown(uint8_t* base, uint32_t from, uint32_t camera) {
+    uint32_t first = Read<int32_t>(base, kPlayerCount) > 0 ? Read<uint32_t>(base, kPlayers) : 0;
+    uint32_t player = from == 0x44371 ? first : camera - kPlayerCamera;
+    if (!player) return float(fov::Degrees());
+    uint8_t flags = Read<uint8_t>(base, player + kFlagsE6);
+    bool dead = Read<uint8_t>(base, player + kFlagsE7) & kDead;
+    bool cutscene = (!(flags & kHasControl) && !dead) || (first && Read<uint8_t>(base, first + kLetterbox));
+    bool mounted = flags & kMounted;
+#if MOHF_DEV
+    static uint8_t told = 0xFF;
+    uint8_t state = uint8_t(cutscene) | uint8_t(mounted) << 1 | uint8_t(dead) << 2;
+    if (player == first && state != told) {
+        told = state;
+        LOGR("fixed fov: cutscene %d mounted %d dead %d (flags %02X)", cutscene, mounted, dead, flags);
+    }
+#endif
+    return fov::Shown(player, cutscene, mounted);
+}
 }  // namespace
 
 X86_EXTERN_FUNC(__imp__sub_00037890);
@@ -449,8 +477,9 @@ X86_FUNC(sub_00042790) {
     float th = std::tan(h), tv = std::tan(v);
     if (th > 0.0f && tv > 0.0f) {
         float view = th;
-        if (player && fov::Degrees() != fov::kDefault) {
-            view = fov::ViewTan(h * (180.0f / 3.14159265f));
+        float shown = player ? FovShown(base, from, ctx.ecx) : float(fov::kDefault);
+        if (shown != float(fov::kDefault)) {
+            view = fov::ViewTan(h * (180.0f / 3.14159265f), shown);
             Write<float>(base, ctx.esp + 8, std::atan(view * tv / th));
         }
         float widen = widescreen::Widen();

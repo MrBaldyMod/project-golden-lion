@@ -121,6 +121,17 @@ states), so it is left alone; only the camera gets the setting.
   hip view takes the setting, a full-zoom scope is unchanged, iron sights keep about the same zoom ratio from the
   hip. The vertical keeps the game's own tangent ratio to the horizontal. It is read each frame, so a change shows
   at once.
+- `fixed_fov` (default on; PC Options, Display, "Fixed FOV in scenes") gives those calls the game's own 70 in
+  cutscenes and on mounted guns, easing to and from the setting (time constant 0.1 s, `fov::Shown`; a jump after a
+  gap of 0.25 s, a load). A cutscene is the player having no control of the view: the player update reads the look
+  actions only while `+0x4E6` bit `0x80` is set (`0x630C7`, `0x6243E`; GC decomp `m_flag396_01`). Script built-in
+  AttachPlayerToProp (`0x23D10`, CRC `0xD1716AAB`) clears it when the weapon is hidden (the D-Day boat ride), the
+  detach (`0x5957F`) sets it again. The death sequence (`0x60A50`) clears it too but also sets `+0x4E7` bit 2
+  (dead), so the death view keeps the setting. The letterbox counts as well (`DisplayLetterbox` `0x211A0`, CRC
+  `0x1635ADBC`, player 1's byte `+0x11E8`; Frontline seems not to use it). A mounted gun is `+0x4E6` bit 1.
+  `fixed_fov_guns_only` (indented "Mounted guns only") leaves cutscenes at the setting; it does nothing with
+  `fixed_fov` off. Widescreen still widens the view, and model detail and the near plane follow the view shown.
+  Dev build: `fixed fov:` log lines on each change of state.
 - `mouse_look.cpp` uses the shown view: the scope's mouse scale is `ease(0.3) × view(fov) / view(35)` and a wheel step
   multiplies the shown magnification by √2 (more steps from the widest view with a wider fov).
 - The weapon model has its own view angle (`0x649CC`: `+0x538` × the weapon's `+0x3504`), untouched, so the gun does

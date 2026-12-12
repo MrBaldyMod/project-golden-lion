@@ -42,7 +42,7 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
 <img width="1920" height="1080" alt="widescreen_compare" src="https://github.com/user-attachments/assets/0a62aa4c-bc2e-40e1-aab0-a45b8e31a32c" />
 
 - **No TV borders** - The menus and HUD fill the whole screen; the console's title-safe border is optional.
-- **FOV options** - Set the field of view in play from 60 to 120 degrees (70 is the default). Aiming and scopes zoom in from it.
+- **FOV options** - Set the field of view in play from 60 to 120 degrees (70 is the default). Aiming and scopes zoom in from it. Cutscenes and mounted guns can keep the game's own 70 (or mounted guns only).
 - **High frame rates** - Play at 30, 60, 90, 120, 144, 165, 240 FPS, or Unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Main menu stays at 60.
 - **Render resolution** - Render the 3D picture at 50% to 200% of your screen's height in PC Options > Display: above 100% it is drawn larger and shrunk to fit (smoother edges, more GPU work), below it is cheaper. Applies at once.
 - **Gamma** - Brighten dark levels in PC Options > Display (0.50 to 2.00, 1.00 is the original picture). Unlike plain brightness it lifts the dark and middle tones while black stays black and white stays white.

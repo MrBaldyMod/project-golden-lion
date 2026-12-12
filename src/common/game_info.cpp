@@ -57,6 +57,8 @@ const app::GameInfo app::kGame = {
     .options = {{"tv_safe_area", &pcmenu::g_tv_safe_area, nullptr},  // game settings kept in the settings file
                 {"master_volume", nullptr, &pcmenu::g_volume},
                 {"fov", nullptr, &fov::g_fov},
+                {"fixed_fov", &fov::g_fixed, nullptr},
+                {"fixed_fov_guns_only", &fov::g_fixed_guns_only, nullptr},
                 {"show_fps", &fpsdisplay::g_enabled, nullptr},
                 {"fps_top_right", &fpsdisplay::g_top_right, nullptr},
                 {"widescreen", &widescreen::g_enabled, nullptr},

@@ -79,6 +79,8 @@ whole screen).
 | | Metrics location (Top left, Top right; label indented under FPS counter) | `fps_top_right` |
 | | TV safe area | `tv_safe_area` |
 | | Field of view (60 to 120, steps of 5, left/right arrows; applies at once) | `fov` |
+| | Fixed FOV in scenes (On, Off, default On; cutscenes and mounted guns show 70: [input.md](input.md) "Field of view") | `fixed_fov` |
+| | Mounted guns only (Yes, No, default No; label indented; only with Fixed FOV in scenes On) | `fixed_fov_guns_only` |
 | | Widescreen (16:9 or 4:3; [widescreen.md](widescreen.md)) | `widescreen` |
 | | HUD position (Edges or Centre, with 16:9) | `hud_edges` |
 | | Bullet holes (512, 1024, 2048, 4096; left/right arrows; from the next level start or load) | `max_decals` |
