@@ -19,6 +19,20 @@ Unofficial native PC port of Medal of Honor: Frontline for the OG Xbox, using XB
 - Recomp settings can be adjusted in `settings.toml` beside the exe.
 - Or let [RecompLauncher](https://recomplauncher.com) do it: pick your disc image or game folder, it checks it, compiles the game's code and starts it. For your own scripts or shortcuts, `MOHF.exe --game=<path>` takes the game from that disc image or folder instead of `assets`, and `MOHF.exe --prepare --game=<path>` compiles the game's code without a window and exits.
 
+## Linux and Steam Deck (experimental)
+
+There's no native Linux build: the Windows download runs through [Proton](https://github.com/ValveSoftware/Proton). This isn't confirmed working yet, so reports are welcome.
+
+- **RecompLauncher** - Install its Linux version and add the game. It downloads the Windows build and runs it through Proton with the right settings.
+- **Steam** - *Add a Non-Steam Game* and pick `MOHF.exe`. In its Properties, under *Compatibility*, force a recent Proton version. Under *Launch Options*, enter:
+  ```
+  WINEDLLOVERRIDES="d3dcompiler_47=n,b" %command%
+  ```
+  On Steam Deck, set this up in Desktop Mode.
+- **Lutris, Heroic or Bottles** - Use a Proton or GE-Proton runner and add the environment variable `WINEDLLOVERRIDES` with the value `d3dcompiler_47=n,b`.
+
+The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with the game (`d3dcompiler_47.dll`, Microsoft's) instead of its own, which can't compile all of the game's shaders. The first start compiles the game's code and takes longer than on Windows. Wine from your distribution's packages isn't recommended: its Direct3D 12 support is less complete than Proton's.
+
 ## Features
 
 ### Display
@@ -82,7 +96,8 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 ### Minimum
 - **OS**
   - Windows 10 64-bit
-- **GPU** with support for Direct3D 12
+  - Linux through Proton (experimental, see above)
+- **GPU** with support for Direct3D 12. On Linux: Vulkan 1.3, with NVIDIA's own driver or a recent Mesa for AMD and Intel
 
 ## Building
 
