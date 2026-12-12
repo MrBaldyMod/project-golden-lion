@@ -1,9 +1,11 @@
 #pragma once
-// Lighting (docs/PLAN.md M12). Our own lighting on top of the game's baked look, as passes the renderer extension runs
-// between draws. Step 1, the groundwork: in play, each frame's view x projection is taken from the world's draws and
-// the world's depth is read where the HUD starts, so a pass can rebuild every pixel's world position and normal.
-// The check view (dev build, F4) shows them.
+// Lighting (docs/lighting.md, docs/PLAN.md M12). Our own lighting on top of the game's baked look, as passes the
+// renderer extension runs between draws. In play, each frame's view x projection is taken from the world's draws and
+// the world's depth is read before the first-person weapon, so a pass can rebuild every pixel's world position.
+// Atmosphere (step 2): god rays toward the level's sun and distance fog, tuned per level in resources\lighting.toml.
+// The check views (dev build, F4) show the rebuilt positions; the dev editor (F2) tunes a level live.
 #include <cstdint>
+#include <string>
 
 namespace gpu {
 class Context;
@@ -13,15 +15,48 @@ struct Target;
 
 namespace lighting {
 
-// the check view: 0 off, else one of these drawn over the world before the HUD
+extern bool g_atmosphere;  // atmosphere in settings.toml: god rays and fog where the level has them (default off)
+extern bool g_editing;     // the dev editor is open: atmosphere drawn whatever the setting
+
+// the check view: 0 off, else one of these drawn over the world before the weapon
 enum CheckView : int { kOff = 0, kGrid, kNormals, kDepth, kCheckViews };
 extern int g_check_view;  // any thread; the render thread reads it once a frame
 const char* CheckViewName(int view);
+
+// a level's atmosphere. World z is up; yaw from +x toward +y, pitch above the horizon.
+struct Params {
+    float sun_yaw = 45, sun_pitch = 35;  // degrees: where the sun is
+    uint32_t sun_colour = 0xFFE2B0;      // RRGGBB, the rays' colour
+    float rays = 0;                      // god ray strength, 0 none
+    float rays_length = 0.85f;           // how far toward the sun each pixel looks, of the way there
+    float rays_decay = 0.96f;            // each step's weight of the last
+    float rays_threshold = 0.55f;        // sky brightness (0..1) that shines
+    float rays_reach = 120;              // degrees from the sun where the rays are gone (180: always shown)
+    float sun_glow = 0;                  // a bright disc at the sun added to what shines (for skies with no sun)
+    float sun_size = 0.08f;              // its radius, of the screen height
+    float fog = 0;                       // fog density, per 100 units past fog_start; 0 none
+    float fog_start = 10;                // units from the eye
+    uint32_t fog_colour = 0x8C96A0;      // RRGGBB
+};
+
+// the current level as "mission_level" ("1_1", the data\1\1_1 folder), "" when not known; any thread
+std::string Level();
+// the level's atmosphere: the editor's live values while it has any, else lighting.toml's (its [default] under the
+// level's own table)
+Params LevelParams();
+// dev editor: values drawn at once for the current level (nullptr drops them); the file is untouched
+void SetLive(const Params* p);
+// dev editor: writes p as the current level's table in lighting.toml; false when it could not
+bool SaveLevel(const Params& p);
+// the last frame's view direction, in the Params angles; false before any frame in play
+bool ViewAngles(float& yaw, float& pitch);
 
 // render thread, from the extension (widescreen.cpp): each draw's targets are bound; true binds them again
 bool Bound(gpu::Context& c, const gpu::State& s, gpu::Target* rt, gpu::Target* ds, bool pretransformed);
 // render thread, from the extension: a clear (D3DCLEAR flags) is about to run
 void Clearing(gpu::Context& c, const gpu::State& s, uint32_t flags);
+// render thread, from the extension: the targets were dropped (our own textures go too)
+void Reset(gpu::Context& c);
 // render thread: a frame with draws was presented
 void FrameDone();
 
@@ -29,8 +64,8 @@ void FrameDone();
 struct Stats {
     uint32_t world_draws;  // world draws by a vertex program, whose c0..c3 were looked at
     uint32_t matched;      // of those, how many had the chosen view x projection
-    uint32_t passes;       // check view passes run
-    bool ran;              // the frame's pass ran (in play, world depth found, the HUD reached)
+    uint32_t passes;       // passes run
+    bool ran;              // the frame's pass ran (in play, world depth found)
 };
 Stats LastStats();
 

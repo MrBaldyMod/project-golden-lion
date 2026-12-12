@@ -1,0 +1,46 @@
+# Atmosphere per level (docs/lighting.md): god rays and fog, drawn while atmosphere = true in settings.toml.
+# [default] applies to every level; a [level."<mission>_<level>"] table (the data\<mission>\<mission>_<level> folder)
+# takes the place of any of its keys for that level. The dev build's editor (F2) writes a level's table.
+#   sun_yaw, sun_pitch  degrees: where the sun is (yaw from +x toward +y, pitch above the horizon)
+#   sun_colour          RRGGBB, the rays' colour
+#   rays                god ray strength, 0 none
+#   rays_length         how far toward the sun each pixel looks, of the way there (0.1 to 1)
+#   rays_decay          each step's weight of the last (0.8 to 1): lower keeps the rays nearer what shines
+#   rays_threshold      sky brightness (0 to 1) that shines
+#   rays_reach          degrees between the view and the sun where the rays are gone (fading over the last 30);
+#                       180 keeps them always
+#   sun_glow            a bright disc at the sun added to what shines, for skies with no sun drawn (0 none)
+#   sun_size            its radius, of the screen height
+#   fog                 fog density, per 100 units past fog_start (0 none)
+#   fog_start           units from the eye where the fog starts
+#   fog_colour          RRGGBB
+
+[default]
+sun_yaw = 45.0
+sun_pitch = 35.0
+sun_colour = "FFE2B0"
+rays = 0
+rays_length = 0.85
+rays_decay = 0.96
+rays_threshold = 0.55
+rays_reach = 120
+sun_glow = 0
+sun_size = 0.08
+fog = 0
+fog_start = 10
+fog_colour = "8C96A0"
+
+[level."1_3"]
+sun_yaw = -25.0
+sun_pitch = 50.0
+sun_colour = "FFE1B0"
+rays = 1
+rays_length = 0.5
+rays_decay = 0.95
+rays_threshold = 0
+rays_reach = 150
+sun_glow = 0.3
+sun_size = 0.06
+fog = 0.5
+fog_start = 10
+fog_colour = "8C96A0"

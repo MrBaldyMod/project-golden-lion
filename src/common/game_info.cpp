@@ -6,6 +6,7 @@
 #include "fov.h"
 #include "fps_display.h"
 #include "gunfire.h"
+#include "lighting.h"
 #include "widescreen.h"
 #include "kbm.h"
 #include "menu_mouse.h"
@@ -70,6 +71,7 @@ const app::GameInfo app::kGame = {
                 {"blood_size_max", nullptr, &blood::g_size_max},
                 {"corpses", &corpses::g_enabled, nullptr},
                 {"max_corpses", nullptr, &corpses::g_max},
+                {"atmosphere", &lighting::g_atmosphere, nullptr},
                 {"skip_intros", &movies::g_skip_intros, nullptr},
                 {"gunfire_tails", &gunfire::g_tails, nullptr},
                 {"auto_load", &autoload::g_enabled, nullptr}},

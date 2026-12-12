@@ -89,6 +89,8 @@ public:
 
     void Clearing(gpu::Context& c, const gpu::State& s, uint32_t flags) override { lighting::Clearing(c, s, flags); }
 
+    void Reset(gpu::Context& c) override { lighting::Reset(c); }
+
     void BeginDraw(const gpu::State&) override { masked_ = false; }
 
     // a texture with an opaque black border: a full screen mask (a scope's), whose corners are on the screen's

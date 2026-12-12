@@ -36,6 +36,7 @@
 #include "fps_display.h"
 #include "widescreen.h"
 #include "kbm.h"
+#include "lighting.h"
 #include "kernel/kernel.h"
 #include "menu_mouse.h"
 
@@ -313,6 +314,7 @@ void SaveAll() {
         {"", "blood", blood::g_enabled ? "true" : "false"},
         {"", "blood_splats", std::to_string(blood::g_splats_kept)},
         {"", "corpses", corpses::g_enabled ? "true" : "false"},
+        {"", "atmosphere", lighting::g_atmosphere ? "true" : "false"},
         {"", "audio_output", std::to_string(s.audio_output)},
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
@@ -580,6 +582,15 @@ std::vector<Row> Rows(int tab) {
                             [] { return std::string(corpses::g_enabled ? "Stay" : "Fade"); }, nullptr,
                             [](int) {
                                 std::atomic_ref<bool>(corpses::g_enabled).store(!corpses::g_enabled);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Atmosphere",
+                            "God rays from the sun and distance fog, tuned for each level (resources\\lighting.toml). "
+                            "Levels with none set look as before.",
+                            [] { return std::string(lighting::g_atmosphere ? "On" : "Off"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(lighting::g_atmosphere).store(!lighting::g_atmosphere);
                                 g_changed = true;
                             },
                             nullptr});
