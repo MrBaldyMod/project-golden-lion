@@ -292,7 +292,7 @@ for look a squared curve. That is why the mouse-as-stick feels wrong.
   - "On the ground" is the flag at `[esp+0x1C]`, from a ray cast down at the top of the controller (`0x61C95`,
     `+0x4E4 & 2`).
 - In the air the actions accelerate the move instead: `+= input × 0.0918 × 0.1`, then the length is held to 0.0918
-  (`0x62F58`).
+  (`0x62F58`). Above 60 FPS the step is scaled by the frame's ticks (docs/frame_rate.md).
 - Ladders and similar read action `7` alone (`0x62255`–`0x6239B`, calls `0x5DBE0` / `0x5DC30`).
 
 A stick goes through the chain above. A full stick gives 128 left and forward but only 126 right and back (the byte

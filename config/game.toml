@@ -62,6 +62,14 @@ call = "MohfLightTicks"
 at = 0x99596  # weapon update: just fired, its refire timer set
 call = "MohfRefireTime"
 
+[[hook]]
+at = 0x62F58  # player controller, in the air: the move before its per-frame air control step
+call = "MohfAirControlBefore"
+
+[[hook]]
+at = 0x62F82  # ... after it, before its length limit: the step scaled by the frame's ticks
+call = "MohfAirControl"
+
 # by hand, docs/corpses.md: bodies that stay (src/common/corpses.cpp), drawn after the scene's nodes
 [[hook]]
 at = 0x72BF9  # scene draw: its nodes drawn, the world's shadows next; the draw context at esp + 0x10

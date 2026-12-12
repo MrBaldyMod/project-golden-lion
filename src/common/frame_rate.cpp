@@ -14,7 +14,7 @@
 //   0x432A5  dynamic light animation frames +0x94 (a one-shot light, e.g. an explosion's flash, frees itself at the end)
 // Without them the fuse, the countdowns and the pause screen's fades stood still at frames shorter than a tick.
 // Also here: the typed mission text's pace (TypeStamp, 0x87C30/0x87DE0 overrides in src/game/hooks.cpp) and the
-// refire time after a shot (0x99596). The animation blend weight step (0x39FD0) is overridden in hooks.cpp.
+// refire time after a shot (0x99596), and air control (0x62F58/0x62F82). The animation blend weight step (0x39FD0) is overridden in hooks.cpp.
 #include "frame_rate.h"
 
 #include <algorithm>
@@ -242,4 +242,27 @@ void MohfRefireTime(X86Context& ctx, uint8_t* base) {
     if (!(dt < 1.0f)) return;
     uint32_t timer = ctx.esi + 0x2D4;
     framerate::WriteFloat(base, timer, framerate::ReadFloat(base, timer) + (1.0f - std::max(dt, 0.0f)));
+}
+
+// player controller (0x61B70, thiscall (delta, ...)), in the air: the move (+0x90 strafe, +0x94 forward) gains a fixed
+// step each frame (input x 0.0918 x 0.1, 0x62F58-0x62F7C) before its length is held to 0.0918, so above 60 FPS air
+// control was quicker (four times at 240). The step is scaled by the frame's ticks: saved at 0x62F58, rescaled at
+// 0x62F82, before the length limit (ebx = the player, the delta at [ebp+8])
+namespace {
+float g_air_move[2];
+}
+
+void MohfAirControlBefore(X86Context& ctx, uint8_t* base) {
+    g_air_move[0] = framerate::ReadFloat(base, ctx.ebx + 0x90);
+    g_air_move[1] = framerate::ReadFloat(base, ctx.ebx + 0x94);
+}
+
+void MohfAirControl(X86Context& ctx, uint8_t* base) {
+    if (!framerate::Fine()) return;
+    float dt = std::clamp(framerate::ReadFloat(base, ctx.ebp + 8), 0.0f, 6.0f);
+    for (int i = 0; i < 2; i++) {
+        uint32_t at = ctx.ebx + 0x90 + 4 * i;
+        float now = framerate::ReadFloat(base, at);
+        framerate::WriteFloat(base, at, g_air_move[i] + (now - g_air_move[i]) * dt);
+    }
 }

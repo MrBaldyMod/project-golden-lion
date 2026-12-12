@@ -60,6 +60,7 @@ Found in play (2026-12-08), not by the sweep:
 |---|---|---|---|
 | `0x39FD0` override | animation blend weight step (`AnimWgtProcess`, cdecl (weight, frames)), from both channel updates (`0x39120`, `0x36950`) | stepped `while (i < frames)`: at least once a frame. Now whole steps, remainder per weight | blends ended early: soldiers snapped from standing to crouching to prone, first-person weapon animations cut short |
 | `0x99596` hook | weapon update `0x99400` (players, NPCs, tanks), right after a shot (`0x98B50` adds the refire delay to the timer `+0x2D4`) | the firing frame's delta is never taken off the timer, so a shot takes delay + one frame: + 1 tick at 60. Adds `1 - delta` | automatic weapons fired faster (+0.25 tick a shot at 240) |
+| `0x62F58` + `0x62F82` hooks | player controller `0x61B70`, in the air | the move (`+0x90`, `+0x94`) gains a fixed step each frame (input × 0.0918 × 0.1) before its length is held to 0.0918. Now the step × the frame's ticks (found in play 2026-12-12) | air control quicker (four times at 240) |
 | `0x87C30`, `0x87DE0` overrides | typed mission text, landmark and time stamps (cdecl (delta)); timers `0x2EB018`, `0x2EB024` | a character once the timer passes 0.028 s, the timer reset and that frame adding nothing: every 3 ticks at 60. Now whole ticks, and a frame with none does not type | typed faster |
 
 Checked and not needing a fix in the Xbox build: the jaw (lip sync) update `0x5BD90` takes a float (the GameCube one
@@ -71,7 +72,6 @@ volumes and texture math.
 
 Per-frame code with no delta, from the decomp (the Xbox build may differ):
 
-- Air control adds a fixed step to the velocity each frame (`player.cpp`): more air control at high rates.
 - Motion shake ramps by a fixed step each frame; camera shake adds a random jolt each frame (busier, not larger).
 - Static objects on paths damp their turn rates by 0.6 each frame (`static_obj_attempt.cpp`): vehicles may turn
   differently.
