@@ -39,6 +39,7 @@
 #include "gpu/backend.h"
 #include "gpu/backend_common.h"
 #include "gpu/ext.h"
+#include "gpu/hlsl_compiler.h"
 #include "gpu/job_pool.h"
 #include "gpu/prepare.h"
 #include "gpu/shader_cache.h"
@@ -1291,7 +1292,7 @@ const ShaderCache& DiskShaders() {
         // the folder's tag: the cache's layout, the flags and the compiler DLL's build (its link time and size)
         constexpr uint32_t kLayout = 1;
         uint32_t tag[4] = {kLayout, kCompileFlags, 0, 0};
-        if (HMODULE m = GetModuleHandleW(L"d3dcompiler_47.dll")) {
+        if (HMODULE m = HlslCompilerModule()) {
             auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(m);
             auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(reinterpret_cast<const uint8_t*>(m) + dos->e_lfanew);
             tag[2] = nt->FileHeader.TimeDateStamp;
