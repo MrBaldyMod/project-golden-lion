@@ -14,6 +14,7 @@
 #include "core/log.h"
 #include "gpu/ext.h"
 #include "kernel/kernel.h"
+#include "lighting.h"
 
 namespace widescreen {
 
@@ -37,10 +38,6 @@ int64_t NowMs() {
 }
 
 bool Enabled() { return std::atomic_ref<bool>(g_enabled).load(std::memory_order_relaxed); }
-
-// in play: the game sets a player's camera each frame, and while paused it still draws the world behind the pause
-// screen. Not in the front end, whose 3D (if any) has cameras of its own that are not widened.
-bool InPlay() { return NowMs() - g_camera_ms.load(std::memory_order_relaxed) < kPlayMs || kernel::G<uint8_t>(kPaused); }
 
 // where a pretransformed draw's vertices are across a w pixel wide frame (v0.x, v0.y)
 struct Span {
@@ -85,10 +82,12 @@ class Squeeze : public gpu::Extension {
 public:
     bool Edits() const override { return false; }
 
-    bool Bound(gpu::Context& c, const gpu::State&, gpu::Target*, gpu::Target*, bool) override {
+    bool Bound(gpu::Context& c, const gpu::State& s, gpu::Target* rt, gpu::Target* ds, bool pretransformed) override {
         c.GuestSize(frame_w_, frame_h_);
-        return false;
+        return lighting::Bound(c, s, rt, ds, pretransformed);
     }
+
+    void Clearing(gpu::Context& c, const gpu::State& s, uint32_t flags) override { lighting::Clearing(c, s, flags); }
 
     void BeginDraw(const gpu::State&) override { masked_ = false; }
 
@@ -157,6 +156,7 @@ public:
     float PresentAspect(float aspect) override {
         // a present with no draws since the last (the same frame shown again) keeps its shape
         if (draws_) {
+            lighting::FrameDone();
             shown_wide_ = world_;
             draws_ = 0;
             world_ = false;
@@ -191,6 +191,10 @@ private:
 };
 
 }  // namespace
+
+// in play: the game sets a player's camera each frame, and while paused it still draws the world behind the pause
+// screen. Not in the front end, whose 3D (if any) has cameras of its own that are not widened.
+bool InPlay() { return NowMs() - g_camera_ms.load(std::memory_order_relaxed) < kPlayMs || kernel::G<uint8_t>(kPaused); }
 
 void Start() {
     gpu::SetExtension(std::make_unique<Squeeze>());

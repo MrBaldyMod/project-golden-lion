@@ -44,9 +44,11 @@ public:
     // src over the bound viewport; taps per axis, colour times mul
     virtual void Blit(ID3D12Resource* src, DXGI_FORMAT fmt, const float uvrect[4], bool gamma, bool alpha, uint32_t taps, float mul,
                       DXGI_FORMAT rtv) = 0;
-    // a full screen pass: hlsl holds vs and entry, src is t0 to t2, p is b1, blend >= 0 blends by that factor
+    // a full screen pass: hlsl holds vs and entry, src is t0 to t2, p is b1 (floats of it, at most 64), blend >= 0
+    // blends by that factor
     virtual void Pass(const char* hlsl, const char* entry, DXGI_FORMAT rtv, D3D12_CPU_DESCRIPTOR_HANDLE rh, uint32_t w, uint32_t h,
-                      ID3D12Resource* const src[3], const DXGI_FORMAT fmt[3], const float p[8], float blend) = 0;
+                      ID3D12Resource* const src[3], const DXGI_FORMAT fmt[3], const float* p, float blend,
+                      uint32_t floats = 8) = 0;
     virtual void Capture(Target& t, const char* tag, float mul) = 0;  // F3: saves t as NNNN_tag_data
     virtual float Scale() const = 0;                                  // render scale
     virtual void GuestSize(uint32_t& w, uint32_t& h) const = 0;       // the title's back buffer
@@ -69,6 +71,9 @@ public:
     virtual void EndDraw() {}
     // targets bound for a draw; true binds them again
     virtual bool Bound(Context&, const State&, Target* /*rt*/, Target* /*ds*/, bool /*pretransformed*/) { return false; }
+    // a clear (D3DCLEAR flags) of the state's targets is about to run; the targets the last draw bound are still
+    // there to read
+    virtual void Clearing(Context&, const State&, uint32_t /*flags*/) {}
     // stage samples surface data: key picks the copy, k its texels per render scale texel, box allows the spread taps
     virtual void Sample(uint32_t /*data*/, bool /*depth*/, int /*stage*/, uint64_t& /*key*/, float& /*k*/, bool& /*box*/) {}
     // bound: the target, or a texture with the flags Decoded gave it

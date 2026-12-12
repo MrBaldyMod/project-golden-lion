@@ -17,6 +17,9 @@ void Start();
 // how much wider than 4:3 the player's view is drawn: 16:9 / 4:3 with widescreen on a 3:2 or wider output, else 1
 float Widen();
 
+// the game is in play (a player's camera set in the last half second, or paused): any thread
+bool InPlay();
+
 // the game thread set a player's camera (the camera setter's player calls, src/game/hooks.cpp): the game is in play
 void CameraSet();
 
