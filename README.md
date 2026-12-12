@@ -1,4 +1,6 @@
+<p align="center">
 <h1 align="center">Project Golden Lion</h1>
+</p>
 <p align="center">
   <img src="https://github.com/user-attachments/assets/6dbe2f5d-b23e-45ce-a885-c046448c2403" alt="The Golden Lion" width="256">
 </p>
