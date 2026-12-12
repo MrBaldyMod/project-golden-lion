@@ -382,8 +382,66 @@ X86_FUNC(sub_00061B70) {
 // Widescreen (src/common/widescreen.cpp, docs/widescreen.md): every call (those and the level start's resets) then
 // has its horizontal tangent widened to the shown frame, the vertical kept. The projection (0x42A20 -> 0x53A80) and
 // the view frustum (0x42A80) are built from the two tangents each on its own, so that is the whole of Hor+.
+// Model detail (docs/input.md, "Field of view"). The soldier model draw 0x37890 (thiscall; its first argument the draw
+// context, whose +0xC8 is the camera's projection at camera +0xC0) picks the full head (face morphs) or the plain one
+// by a 0.2 wide sideways segment at the model's position, projected: full detail while its squared screen width is over
+// [0x143DEC] (0.0004, read only there; byte 0x2F5444). A wider view than the game's shrinks that width, so the plain
+// head (modelled a little lower) showed nearer than on a console. Each camera's own tangent is kept here when the
+// setter runs, and the draw scales the threshold by (game's / shown)^2 for its camera: the switch is where it was.
+namespace {
+struct CameraTan {
+    uint32_t camera;
+    float game;  // the horizontal tangent the game asked for
+};
+CameraTan g_camera_tans[8] = {};
+
+void KeepGameTan(uint32_t camera, float game) {
+    CameraTan* free_slot = nullptr;
+    for (CameraTan& c : g_camera_tans) {
+        if (c.camera == camera) {
+            c.game = game;
+            return;
+        }
+        if (!c.camera && !free_slot) free_slot = &c;
+    }
+    if (free_slot) *free_slot = {camera, game};
+}
+}  // namespace
+
+X86_EXTERN_FUNC(__imp__sub_00037890);
+X86_FUNC(sub_00037890) {
+    constexpr uint32_t kThreshold = 0x143DEC, kCamProjection = 0xC0, kCamTanH = 0x2C;
+    constexpr float kGameThreshold = 0.0004f;
+    uint32_t context = Read<uint32_t>(base, ctx.esp + 4);
+    uint32_t projection = context ? Read<uint32_t>(base, context + 0xC8) : 0;
+    uint32_t camera = projection >= kCamProjection ? projection - kCamProjection : 0;
+    float ratio = 1.0f;
+    [[maybe_unused]] bool known = false;
+    for (const CameraTan& c : g_camera_tans) {
+        if (camera && c.camera == camera) {
+            float shown = Read<float>(base, camera + kCamTanH);
+            if (shown > 0.0f && c.game > 0.0f) ratio = c.game / shown;
+            known = true;
+            break;
+        }
+    }
+#if MOHF_DEV
+    static bool told = false;
+    if (!known && !told) {
+        told = true;
+        LOGR("model detail: draw context %08X's projection %08X is no known camera's, threshold left", context,
+             projection);
+    }
+#endif
+    if (ratio == 1.0f) return __imp__sub_00037890(ctx, base);
+    Write<float>(base, kThreshold, kGameThreshold * ratio * ratio);
+    __imp__sub_00037890(ctx, base);
+    Write<float>(base, kThreshold, kGameThreshold);
+}
+
 X86_EXTERN_FUNC(__imp__sub_00042790);
 X86_FUNC(sub_00042790) {
+    KeepGameTan(ctx.ecx, std::tan(Read<float>(base, ctx.esp + 4)));
     uint32_t from = Read<uint32_t>(base, ctx.esp);
     bool player = from == 0x64176 || from == 0x4428C || from == 0x44371;
     if (player) widescreen::CameraSet();

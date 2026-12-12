@@ -130,6 +130,15 @@ states), so it is left alone; only the camera gets the setting.
   portal trees) and objects (`IsPointVisible` `0x427C0`, bounding volumes) test against those planes. Both cameras are
   set every frame (`0x441B0` from the frame loop at `0xA8463`). Nothing found culls by a fixed angle. Compartments are
   only switched off by the level streamer reusing a buffer (`ServiceDataStreamer`, GC decomp names).
+- Model detail follows the game's view, not the shown one. The soldier model draw `0x37890` (thiscall, vtable
+  method; first argument a draw context whose `+0xC4` is the view and `+0xC8` the camera's projection at camera
+  `+0xC0`) projects two points 0.1 either side of the model's position in view space and compares the squared screen
+  width with `[0x143DEC]` (0.0004, read only there): over it the full head is drawn (face morphs: `0x9F870` sets up,
+  `0x9EAB0` draws, vtable `0x139764`, morph weights to `c[167]`), else the plain one (byte `0x2F5444`). The plain
+  head is modelled a little lower in the collar (the helmet stays at the head bone), so at fov 90 it showed nearer
+  than on a console (D-Day part 2, the sitting soldier by the first ladder). hooks.cpp keeps each camera's own
+  horizontal tangent from the `0x42790` override and the `0x37890` override scales the threshold by
+  (game's / shown)² for that draw, so the switch distance is the console's at any fov and with widescreen.
 - The sky box (`CSkyBox::Draw` `0x65E70`) draws a face only when `dot(forward, normal) > 0` (normals `0x147970`,
   forward from `CCamera::GetForward`, vtable `0x12F628` `+0x40`, camera `+0x50`). That is enough while the view's
   corners are within 45° of its centre (about 41° at 70); at 100 the clear colour (`FF303030`) showed through as grey
