@@ -217,6 +217,28 @@ double PerfMs(PerfClock::time_point t) {
 Perf g_perf;
 
 // F3 captures only with diag::CaptureDir set
+void IdentityRamp(uint8_t* ramp) {
+    for (int i = 0; i < 256; i++) ramp[kRampRed + i] = ramp[kRampGreen + i] = ramp[kRampBlue + i] = uint8_t(i);
+}
+
+bool GammaTexels(const uint8_t* ramp, float gamma, uint8_t* bgra) {
+    // the player's curve on 8 bit values: black and white stay, the darks and the middle rise (gamma above 1)
+    uint8_t curve[256];
+    bool user = std::fabs(gamma - 1.0f) > 1e-3f && gamma > 0.0f;
+    for (int i = 0; i < 256; i++)
+        curve[i] = user ? uint8_t(std::lround(255.0 * std::pow(i / 255.0, 1.0 / gamma))) : uint8_t(i);
+    bool identity = true;
+    for (int i = 0; i < 256; i++) {
+        uint8_t* p = bgra + i * 4;
+        p[0] = curve[ramp[kRampBlue + i]];
+        p[1] = curve[ramp[kRampGreen + i]];
+        p[2] = curve[ramp[kRampRed + i]];
+        p[3] = 255;
+        identity &= p[0] == i && p[1] == i && p[2] == i;
+    }
+    return identity;
+}
+
 bool CaptureOn() {
     if (diag::CaptureDir().empty()) LOG_FIRST(1, "capture: set XBE_CAPTURE_DIR");
     return !diag::CaptureDir().empty();

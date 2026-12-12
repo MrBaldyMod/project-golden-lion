@@ -236,6 +236,11 @@ constexpr float kTapsSlack = 1e-3f;
 constexpr int kRampRed = 0;
 constexpr int kRampGreen = 256;
 constexpr int kRampBlue = 512;
+// an identity ramp, what the renderers hold until the game sets one
+void IdentityRamp(uint8_t* ramp);
+// the 256 BGRA texels of the present's lookup: the game's ramp, then the player's gamma (app::Settings::gamma,
+// out = in^(1/gamma)); true when the lookup changes nothing and the blit can skip it
+bool GammaTexels(const uint8_t* ramp, float gamma, uint8_t* bgra);
 
 // diagnostics
 bool CaptureOn();  // F3 captures only with diag::CaptureDir set

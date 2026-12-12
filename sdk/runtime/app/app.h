@@ -15,6 +15,7 @@ namespace app {
 
 enum class DisplayMode : uint32_t { Fullscreen, Borderless, Windowed };
 inline constexpr uint32_t kFpsCapRefresh = 1;  // fps_cap: the monitor's refresh rate
+inline constexpr float kGammaMin = 0.5f, kGammaMax = 2.0f;
 
 // what draws the frame
 enum class Renderer : uint32_t { D3D11, D3D12, Vulkan };
@@ -28,6 +29,7 @@ struct Settings {
     DisplayMode display_mode = DisplayMode::Borderless;
     uint32_t width = 0, height = 0;  // 0 is the desktop mode
     uint32_t render_percent = 100;   // of the output height
+    float gamma = 1.0f;              // the picture's gamma, kGammaMin to kGammaMax: 1 as the game draws it, above brighter
     uint32_t fps_cap = 60;           // 0 unlimited, kFpsCapRefresh the monitor's refresh rate
     bool vsync = true;
     uint32_t aniso = 0;              // 0 as the game asks

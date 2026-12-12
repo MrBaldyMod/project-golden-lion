@@ -424,8 +424,9 @@ private:
 
     ComPtr<ID3D11Texture2D> lut_;
     ComPtr<ID3D11ShaderResourceView> lut_srv_;
-    uint8_t ramp_[768] = {};
+    uint8_t ramp_[768] = {};  // IdentityRamp when the lookup is made
     bool ramp_dirty_ = false;
+    float applied_gamma_ = 1.0f;  // the player's gamma in the lookup
     bool gamma_ = false;
 
     // surfaces locked without a wait: copies in flight, polled at present; the newest finished one waits in px for
@@ -595,6 +596,7 @@ void D3D11Backend::CreateBuffers() {
     D3D11_TEXTURE2D_DESC td = Texture2DDesc(kBgra, 256, 1);
     dev_->CreateTexture2D(&td, nullptr, &lut_);
     dev_->CreateShaderResourceView(lut_.Get(), nullptr, &lut_srv_);
+    IdentityRamp(ramp_);
 }
 
 void D3D11Backend::CreatePassStates() {
@@ -1833,16 +1835,8 @@ void D3D11Backend::UploadGammaRamp() {
     constexpr uint32_t kRampBytes = 256 * 4;  // one BGRA texel per ramp entry
     ramp_dirty_ = false;
     uint8_t bgra[kRampBytes];
-    bool identity = true;
-    for (int i = 0; i < 256; i++) {
-        uint8_t* p = bgra + i * 4;
-        p[0] = ramp_[kRampBlue + i];
-        p[1] = ramp_[kRampGreen + i];
-        p[2] = ramp_[kRampRed + i];
-        p[3] = 255;
-        identity &= ramp_[kRampRed + i] == i && ramp_[kRampGreen + i] == i && ramp_[kRampBlue + i] == i;
-    }
-    gamma_ = !identity;
+    applied_gamma_ = app::Get().gamma;
+    gamma_ = !GammaTexels(ramp_, applied_gamma_, bgra);
     ctx_->UpdateSubresource(lut_.Get(), 0, nullptr, bgra, kRampBytes, 0);
 }
 
@@ -1919,6 +1913,7 @@ void D3D11Backend::Present(const Surface& front) {
     ResizeSwap();
     Target* t = EnsureTarget(front, false);
     if (t && LatchCpuWrite(*t)) UploadTarget(*t, front);
+    if (app::Get().gamma != applied_gamma_) ramp_dirty_ = true;  // PC Options changed it
     if (ramp_dirty_) UploadGammaRamp();
     DrawFrame(t);
     bool vsync = app::Get().vsync;

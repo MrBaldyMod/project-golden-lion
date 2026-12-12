@@ -298,6 +298,7 @@ void SaveAll() {
     std::vector<Value> values = {
         {"", "display_mode", modes[uint32_t(s.display_mode) % 3]},
         {"", "render_percent", std::to_string(s.render_percent)},
+        {"", "gamma", Num(s.gamma, 2)},
         {"", "fps_cap", std::to_string(s.fps_cap)},
         {"", "vsync", s.vsync ? "true" : "false"},
         {"", "show_fps", fpsdisplay::g_enabled ? "true" : "false"},
@@ -413,6 +414,20 @@ std::vector<Row> Rows(int tab) {
                                 if (v == s.render_percent) return;
                                 // the renderer reads it after each present and remakes its targets on a change
                                 std::atomic_ref<uint32_t>(s.render_percent).store(v);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Gamma",
+                            "Brightens the dark and middle tones, for dark levels, and keeps black and white as "
+                            "they are. 1.00 is the game's own picture; higher is brighter.",
+                            [&s] { return Num(s.gamma, 2) + (std::fabs(s.gamma - 1.0f) < 1e-3f ? " (default)" : ""); },
+                            [&s] { return (s.gamma - app::kGammaMin) / (app::kGammaMax - app::kGammaMin); },
+                            [&s](int dir) {
+                                float v = std::round(s.gamma * 20.0f + dir) / 20.0f;  // steps of 0.05
+                                v = std::clamp(v, app::kGammaMin, app::kGammaMax);
+                                if (v == s.gamma) return;
+                                // the renderer compares it at each present and remakes its lookup on a change
+                                std::atomic_ref<float>(s.gamma).store(v);
                                 g_changed = true;
                             },
                             nullptr});

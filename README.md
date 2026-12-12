@@ -45,6 +45,7 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
 - **FOV options** - Set the field of view in play from 60 to 120 degrees (70 is the default). Aiming and scopes zoom in from it.
 - **High frame rates** - Play at 30, 60, 90, 120, 144, 165, 240 FPS, or Unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Main menu stays at 60.
 - **Render resolution** - Render the 3D picture at 50% to 200% of your screen's height in PC Options > Display: above 100% it is drawn larger and shrunk to fit (smoother edges, more GPU work), below it is cheaper. Applies at once.
+- **Gamma** - Brighten dark levels in PC Options > Display (0.50 to 2.00, 1.00 is the original picture). Unlike plain brightness it lifts the dark and middle tones while black stays black and white stays white.
 - **FPS counter** - Shows frame rate and frame time in the top left or top right corner. Turn it on in PC Options > Display.
 
 ### Graphics

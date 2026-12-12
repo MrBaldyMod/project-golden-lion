@@ -763,8 +763,9 @@ private:
     VkSampler linear_ = VK_NULL_HANDLE;
     VkSampler point_ = VK_NULL_HANDLE;
     Image lut_;
-    uint8_t ramp_[768] = {};
+    uint8_t ramp_[768] = {};  // IdentityRamp when the lookup is made
     bool ramp_dirty_ = false;
+    float applied_gamma_ = 1.0f;  // the player's gamma in the lookup
     bool gamma_ = false;
 
     std::unordered_map<uint64_t, ComPtr<ID3DBlob>> blobs_;
@@ -1171,6 +1172,7 @@ void VulkanBackend::CreateDummies() {
     CreateImage(d3, dummy_[kTex3D]);
     CreateImage(cube, dummy_[kTexCube]);
     CreateImage(lut, lut_);
+    IdentityRamp(ramp_);
     VkClearColorValue zero{};
     VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
     for (Image* img : {&dummy_[0], &dummy_[1], &dummy_[2], &dummy_[3], &lut_}) {
@@ -2953,16 +2955,8 @@ void VulkanBackend::UploadGammaRamp() {
     ramp_dirty_ = false;
     Alloc a = Upload(kRampBytes, 16);
     if (!a.cpu) return;
-    bool identity = true;
-    for (int i = 0; i < 256; i++) {
-        uint8_t* p = a.cpu + i * 4;
-        p[0] = ramp_[kRampBlue + i];
-        p[1] = ramp_[kRampGreen + i];
-        p[2] = ramp_[kRampRed + i];
-        p[3] = 255;
-        identity &= ramp_[kRampRed + i] == i && ramp_[kRampGreen + i] == i && ramp_[kRampBlue + i] == i;
-    }
-    gamma_ = !identity;
+    applied_gamma_ = app::Get().gamma;
+    gamma_ = !GammaTexels(ramp_, applied_gamma_, a.cpu);
     UploadTransition(lut_, kCopyDest);
     VkBufferImageCopy c{a.offset, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {256, 1, 1}};
     vkCmdCopyBufferToImage(CurrentFrame().upload, a.buffer, lut_.image, kCopyDest, 1, &c);
@@ -3110,6 +3104,7 @@ void VulkanBackend::Present(const Surface& front) {
     ResizeSwap();
     Target* t = EnsureTarget(front, false);
     if (t && LatchCpuWrite(*t)) UploadTarget(*t, front);
+    if (app::Get().gamma != applied_gamma_) ramp_dirty_ = true;  // PC Options changed it
     if (ramp_dirty_) UploadGammaRamp();
     Frame& f = CurrentFrame();
     uint32_t index = 0;

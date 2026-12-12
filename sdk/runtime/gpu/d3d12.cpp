@@ -538,8 +538,9 @@ private:
     std::vector<CapTex> cap_tex_;
     ComPtr<ID3D12Resource> lut_;
     D3D12_RESOURCE_STATES lut_state_ = D3D12_RESOURCE_STATE_COPY_DEST;
-    uint8_t ramp_[768] = {};
+    uint8_t ramp_[768] = {};  // IdentityRamp when the lookup is made
     bool ramp_dirty_ = false;
+    float applied_gamma_ = 1.0f;  // the player's gamma in the lookup
     bool gamma_ = false;
     Target* bound_rt_ = nullptr;
     Target* bound_ds_ = nullptr;
@@ -794,6 +795,7 @@ void D3D12Backend::CreateGammaLut() {
     D3D12_RESOURCE_DESC td = Texture2DDesc(DXGI_FORMAT_B8G8R8A8_UNORM, 256, 1);
     dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                   IID_PPV_ARGS(&lut_));
+    IdentityRamp(ramp_);
 }
 
 void D3D12Backend::LoadSettings() {
@@ -2659,16 +2661,8 @@ void D3D12Backend::UploadGammaRamp() {
     constexpr uint32_t kRampBytes = 256 * 4;  // one BGRA texel per ramp entry
     ramp_dirty_ = false;
     Alloc a = Upload(kRampBytes + D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
-    bool identity = true;
-    for (int i = 0; i < 256; i++) {
-        uint8_t* p = a.cpu + i * 4;
-        p[0] = ramp_[kRampBlue + i];
-        p[1] = ramp_[kRampGreen + i];
-        p[2] = ramp_[kRampRed + i];
-        p[3] = 255;
-        identity &= ramp_[kRampRed + i] == i && ramp_[kRampGreen + i] == i && ramp_[kRampBlue + i] == i;
-    }
-    gamma_ = !identity;
+    applied_gamma_ = app::Get().gamma;
+    gamma_ = !GammaTexels(ramp_, applied_gamma_, a.cpu);
     Transition(lut_.Get(), lut_state_, D3D12_RESOURCE_STATE_COPY_DEST);
     D3D12_TEXTURE_COPY_LOCATION dl{lut_.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
     D3D12_TEXTURE_COPY_LOCATION sl{a.res, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
@@ -2819,6 +2813,7 @@ void D3D12Backend::Present(const Surface& front) {
     if (t && LatchCpuWrite(*t)) UploadTarget(*t, front);
     if (t) Resolve(*t);
     if (t && std::find(shown_.begin(), shown_.end(), t->data) == shown_.end()) shown_[presents_ % shown_.size()] = t->data;
+    if (app::Get().gamma != applied_gamma_) ramp_dirty_ = true;  // PC Options changed it
     if (ramp_dirty_) UploadGammaRamp();
     Transition(lut_.Get(), lut_state_, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 

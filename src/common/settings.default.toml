@@ -7,6 +7,7 @@ display_mode = "borderless"
 width = 0
 height = 0
 render_percent = 100           # render resolution, percent of the output height
+gamma = 1.0                    # 0.5 to 2.0: above 1 brightens the darks and middle tones (black and white stay); 1.0 is the game's own
 fps_cap = 60                   # in play: 30, 60, 90, 120, 144, 165 or 240; 0 unlocked; menus stay at 60 at most
 vsync = true
 show_fps = false               # an FPS counter (frames a second and frame time) in a corner of the screen

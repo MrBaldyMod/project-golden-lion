@@ -108,6 +108,12 @@
       "defaults": { "render_percent": "100" }
     },
     {
+      "id": "gamma", "label": "Gamma", "group": "Display",
+      "help": "Brightens the dark and middle tones without washing out black and white. 1.0 is the game's own picture.",
+      "slider": { "key": "gamma", "min": 0.5, "max": 2.0, "step": 0.05, "format": "%.2f" },
+      "defaults": { "gamma": "1.0" }
+    },
+    {
       "id": "anisotropic_filtering", "label": "Texture filtering", "group": "Display",
       "help": "Keeps textures sharp at shallow angles.",
       "choices": [
