@@ -64,6 +64,7 @@ namespace lighting {
 bool g_atmosphere = false;
 bool g_lights = false;
 bool g_ssao = false;
+bool g_shadows = false;
 bool g_editing = false;
 int g_check_view = kOff;
 int g_lamp_selected = -1;
@@ -88,6 +89,7 @@ constexpr uint32_t kLightTemplate = 0x90;
 constexpr int kMaxLights = 64;  // drawn a frame, the nearest the eye first (the pass takes up to 1024 floats)
 constexpr float kAoMostAcross = 0.08f;  // the occlusion's radius on screen at most, of the frame's height (up close)
 constexpr float kMergeDistance = 0.5f;  // lights closer than this are drawn as one (the windmill's flame bursts)
+constexpr float kShadowThickness = 0.5f;  // units in front of a light's line that still block it (more far off)
 constexpr float kLightLift = 0.08f;  // added to the pixel's colour before the light multiplies it
 // our own lights: muzzle flashes (each shot, 0x99596) and explosions (new particle systems by record id)
 constexpr uint32_t kWeaponOwner = 0x300;      // weapon: the soldier holding it
@@ -306,15 +308,53 @@ float4 rays(O i) : SV_Target {
 // the frame with the lights, the fog and the rays: t2 the rays (half size, filtered); sunc the rays' colour times
 // strength; fogc the fog's colour and its density a unit; fogp: start, rays on, ambient occlusion on (in t2's a),
 // the occlusion alone shown (check view);
-// lp: light count, strength, lift;
+// lp: light count, strength, lift; vp0, vp1, vp3: the view x projection's x, y and w rows; cs: contact shadow
+// strength (0 off), length (units), thickness (units);
 // lt: each light's place and radius, then its colour; opt.yz the frame's size
 const char* kCompositeBody = R"(
-cbuffer P : register(b1) { float4 inv[4]; float4 opt; float4 sunc; float4 fogc; float4 fogp; float4 lp; float4 lt[128]; };
+cbuffer P : register(b1) {
+    float4 inv[4]; float4 opt; float4 sunc; float4 fogc; float4 fogp; float4 lp; float4 vp0; float4 vp1; float4 vp3;
+    float4 cs; float4 lt[128];
+};
 Texture2D raytex : register(t2);
+static const int kShadowSteps = 16;
+static const float kShadowTurn[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+// how much of a light reaches the point w: 1 all, down to 1 - cs.x when something on screen stands between them. The line
+// toward the light (up to cs.y units, short of the light) is stepped over on the screen; at each step the frame's
+// own surface there is nearer the eye than the line, but by less than a thickness (cs.z, more far off), so it
+// stands in the way rather than far in front of it. A step only just in the way (by little more than the bias, or near
+// the thickness) counts partly, so a shadow's edge fades over a pixel or two instead of each pixel's steps (which start
+// at different places, j) giving all or nothing: dotted edges. o: w lifted off its own surface; j: where the steps
+// start (0..1)
+float Shadow(float3 o, float3 l, float dist, float j) {
+    float len = min(dist * 0.9, cs.y);
+    float hit = 0;
+    [loop] for (int k = 0; k < kShadowSteps; k++) {
+        float t = (k + j) / kShadowSteps;
+        float4 p = float4(o + l * (len * t * t), 1);  // closer together near the point: small things count there
+        float cw = dot(vp3, p);
+        if (!(cw > 1e-3)) break;
+        float2 ndc = float2(dot(vp0, p), dot(vp1, p)) / cw;
+        if (any(abs(ndc) >= 1)) break;  // off the screen: nothing known past here
+        int2 q = int2((ndc * float2(0.5, -0.5) + 0.5) * opt.yz);
+        float d = Depth(q, opt.yz);
+        if (!(d > 0)) continue;  // the sky
+        float sw = dot(vp3, float4(WorldAt(inv, q, d, opt.yz), 1));
+        float in_front = cw - sw;
+        float bias = 0.02 + cw * 0.01, thick = cs.z + cw * 0.02;
+        float a = saturate((in_front - bias) / bias) * saturate((thick - in_front) / (thick * 0.3));
+        hit = max(hit, a);
+        if (hit >= 1) break;
+    }
+    return 1 - cs.x * hit;
+}
 // a crack pixel (axis != 0) takes the normal of the surface beside it: its own neighbours along the crack are cracks
 float3 Lit(int2 px, float3 w, int2 axis) {
     int2 at = px + axis;
     float3 n = Normal(inv, at, any(axis != 0) ? World(inv, at, opt.yz) : w, opt.yz);
+    float eye_w = dot(vp3, float4(w, 1));
+    float3 o = w + n * (0.01 + 0.004 * eye_w);
+    float j = (kShadowTurn[(px.y & 3) * 4 + (px.x & 3)] + 0.5) / 16;
     float3 sum = 0;
     int count = (int)lp.x;
     for (int k = 0; k < count; k++) {
@@ -326,7 +366,10 @@ float3 Lit(int2 px, float3 w, int2 axis) {
         float fall = 1 - dist / a.w;
         // facing the light, softened: the rebuilt normals are rough and the game's own lights are soft
         float facing = saturate(dot(n, d / max(dist, 1e-3)) * 0.75 + 0.25);
-        sum += lt[k * 2 + 1].rgb * fall * fall * facing;
+        float3 add = lt[k * 2 + 1].rgb * fall * fall * facing;
+        // only where the light would show: the steps cost
+        if (cs.x > 0 && max(add.r, max(add.g, add.b)) > 0.01) add *= Shadow(o, d / max(dist, 1e-3), dist, j);
+        sum += add;
     }
     return sum;
 }
@@ -490,6 +533,9 @@ const char* kHeader = R"(# Atmosphere per level (docs/lighting.md): god rays and
 #   ao                  ambient occlusion strength: corners, creases and the ground under things darkened, drawn
 #                       while ssao = true in settings.toml (0 none)
 #   ao_radius           units (metres) around each point that shade it
+#   shadows             contact shadow strength (0 to 1): something on screen between a pixel and a dynamic light
+#                       or lamp takes that light away, drawn while contact_shadows = true in settings.toml
+#   shadows_length      units from each pixel toward its light that are looked along
 #   lamps               lights of our own that stay put, drawn with the dynamic lights (scaled by lights too):
 #                       { place = [x, y, z], colour = "RRGGBB", radius = units, strength = 1, flicker = 0 to 1 }
 #                       (flicker 0 steady, 1 a flame's); placed with the editor (L at the crosshair)
@@ -519,6 +565,8 @@ void ReadParams(const toml::table& t, Params& p) {
     f("lights_range", p.lights_range);
     f("ao", p.ao);
     f("ao_radius", p.ao_radius);
+    f("shadows", p.shadows);
+    f("shadows_length", p.shadows_length);
     if (const toml::array* a = t["lamps"].as_array()) {
         p.lamps.clear();
         for (const toml::node& n : *a) {
@@ -548,10 +596,11 @@ std::string WriteParams(const Params& p) {
     std::snprintf(b, sizeof(b),
                   "sun_yaw = %.1f\nsun_pitch = %.1f\nsun_colour = \"%06X\"\nrays = %.3g\nrays_length = %.3g\n"
                   "rays_decay = %.4g\nrays_threshold = %.3g\nrays_reach = %.0f\nsun_glow = %.3g\nsun_size = %.3g\nfog = %.3g\n"
-                  "fog_start = %.3g\nfog_colour = \"%06X\"\nlights = %.3g\nlights_range = %.3g\nao = %.3g\nao_radius = %.3g\n",
+                  "fog_start = %.3g\nfog_colour = \"%06X\"\nlights = %.3g\nlights_range = %.3g\nao = %.3g\nao_radius = %.3g\n"
+                  "shadows = %.3g\nshadows_length = %.3g\n",
                   p.sun_yaw, p.sun_pitch, p.sun_colour, p.rays, p.rays_length, p.rays_decay, p.rays_threshold,
                   p.rays_reach, p.sun_glow, p.sun_size, p.fog, p.fog_start, p.fog_colour, p.lights, p.lights_range, p.ao,
-                  p.ao_radius);
+                  p.ao_radius, p.shadows, p.shadows_length);
     std::string text = b;
     if (!p.lamps.empty()) {
         text += "lamps = [\n";
@@ -647,6 +696,7 @@ struct Frame {
     int view = kOff;          // g_check_view as of the frame's start
     bool atmosphere = false;  // rays, fog or lights to draw this frame
     bool lights = false;      // the game's lights wanted this frame
+    bool shadows = false;     // contact shadows on them
     Params params;
     bool in_play = false;   // as of the frame's start
     bool world = false;     // a world draw was seen
@@ -874,7 +924,7 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const 
     }
     g_lights_drawn = uint32_t(nearest.size());
     if (!rays && !ao && !(p.fog > 0) && nearest.empty()) return;
-    float k[36 + kMaxLights * 8] = {};
+    float k[52 + kMaxLights * 8] = {};
     std::memcpy(k, rows, 16 * sizeof(float));
     k[17] = float(rt.w);
     k[18] = float(rt.h);
@@ -889,9 +939,15 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const 
     k[32] = float(nearest.size());
     k[33] = std::max(p.lights, 0.0f);
     k[34] = kLightLift;
+    std::memcpy(k + 36, vp, 8 * sizeof(float));  // the x and y rows
+    std::memcpy(k + 44, vp + 12, 4 * sizeof(float));  // the w row
+    bool shadows = f.shadows && p.shadows > 0 && p.shadows_length > 0;
+    k[48] = shadows ? std::clamp(p.shadows, 0.0f, 1.0f) : 0.0f;
+    k[49] = std::clamp(p.shadows_length, 0.1f, 20.0f);
+    k[50] = kShadowThickness;
     for (size_t i = 0; i < nearest.size(); i++) {
         const GameLight& l = *nearest[i].second;
-        float* o = k + 36 + i * 8;
+        float* o = k + 52 + i * 8;
         std::memcpy(o, l.place, 12);
         o[3] = l.radius * range;
         std::memcpy(o + 4, l.colour, 12);
@@ -900,7 +956,7 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const 
     ID3D12Resource* src[3] = {f.ds->res.Get(), scene, rays || ao ? g_rays.res.Get() : nullptr};
     DXGI_FORMAT fmt[3] = {dfmt, rt.fmt, kRaysFormat};
     c.Pass(kCompositeHlsl.c_str(), "composite", rt.fmt, c.View(rt), rt.w, rt.h, src, fmt, k, -1.0f,
-           uint32_t(36 + nearest.size() * 8));
+           uint32_t(52 + nearest.size() * 8));
     g_passes++;
     f.ran = true;
 }
@@ -1051,7 +1107,9 @@ void FrameDone() {
     bool atmosphere = std::atomic_ref<bool>(g_atmosphere).load(std::memory_order_relaxed) || editing;
     bool lights = std::atomic_ref<bool>(g_lights).load(std::memory_order_relaxed) || editing;
     bool ssao = std::atomic_ref<bool>(g_ssao).load(std::memory_order_relaxed) || editing;
+    bool shadows = std::atomic_ref<bool>(g_shadows).load(std::memory_order_relaxed) || editing;
     f = Frame{};
+    f.shadows = shadows;
     f.view = view;
     g_draw_lights.clear();
     if ((atmosphere || lights || ssao) && view == kOff) {

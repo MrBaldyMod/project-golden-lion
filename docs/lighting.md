@@ -147,6 +147,19 @@ colour, radius, strength and flicker follow the level's rows. The chosen lamp pu
 The baked light under a lamp is lit again, so keep them soft; their gain is on what moves through them (soldiers).
 Like the other lights they shine through walls within their radius.
 
+## Contact shadows
+
+`contact_shadows` in settings.toml and PC Options > Display > Shadows, under Dynamic lights (default off); per level
+`shadows` (strength, 0 to 1) and `shadows_length` (units) in lighting.toml and the F2 editor. In the composite, each
+light that would show on a pixel (dynamic lights and lamps) is checked along the line from the pixel toward it, up to
+`shadows_length` and short of the light: 16 steps, closer together near the pixel, starting from a 4 x 4 ordered
+pattern; the line starts lifted off the pixel's surface along its normal (1 cm plus 0.4% of the distance). Each step
+is put on the screen with the view x projection; when the frame's surface there is nearer the eye than the step by
+more than a bias (2 cm + 1%) and less than a thickness (0.5 units + 2%), something stands in the way and the light
+there is cut by `shadows`. A step only just in the way (near the bias or the thickness) counts partly: with all or
+nothing, the steps' different starts showed as dotted shadow edges. Only what is on screen can cast: a step off the frame ends the look, and the first-person
+weapon is drawn after the pass, so it casts none.
+
 ## Ambient occlusion
 
 `ssao` in settings.toml (default off; PC Options > Display > Ambient occlusion); per level `ao` (strength) and

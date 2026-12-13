@@ -20,6 +20,9 @@
 #   ao                  ambient occlusion strength: corners, creases and the ground under things darkened, drawn
 #                       while ssao = true in settings.toml (0 none)
 #   ao_radius           units (metres) around each point that shade it
+#   shadows             contact shadow strength (0 to 1): something on screen between a pixel and a dynamic light
+#                       or lamp takes that light away, drawn while contact_shadows = true in settings.toml
+#   shadows_length      units from each pixel toward its light that are looked along
 #   lamps               lights of our own that stay put, drawn with the dynamic lights (scaled by lights too):
 #                       { place = [x, y, z], colour = "RRGGBB", radius = units, strength = 1, flicker = 0 to 1 }
 #                       (flicker 0 steady, 1 a flame's); placed with the editor (L at the crosshair)
@@ -42,6 +45,8 @@ lights = 1
 lights_range = 1
 ao = 1
 ao_radius = 1
+shadows = 1
+shadows_length = 3
 
 [level."1_1"]
 sun_yaw = 45.0
@@ -61,6 +66,8 @@ lights = 1
 lights_range = 1
 ao = 1
 ao_radius = 1
+shadows = 1
+shadows_length = 3
 
 [level."1_2"]
 sun_yaw = 45.0
@@ -77,9 +84,11 @@ fog = 0
 fog_start = 10
 fog_colour = "8C96A0"
 lights = 1
-lights_range = 0.8
+lights_range = 1
 ao = 1
 ao_radius = 1
+shadows = 1
+shadows_length = 3
 lamps = [
   { place = [-4.79, 17.37, 2.16], colour = "191996", radius = 5, strength = 1, flicker = 0 },
   { place = [-4.77, 19.07, 2.16], colour = "191996", radius = 5, strength = 1, flicker = 0 },
@@ -145,6 +154,8 @@ lights = 1
 lights_range = 1
 ao = 1
 ao_radius = 1
+shadows = 1
+shadows_length = 4
 
 [level."2_1"]
 sun_yaw = 39.0
@@ -164,6 +175,8 @@ lights = 1
 lights_range = 1
 ao = 1
 ao_radius = 1
+shadows = 1
+shadows_length = 3
 
 [level."6_2"]
 sun_yaw = 45.0
@@ -183,3 +196,5 @@ lights = 1
 lights_range = 1
 ao = 1
 ao_radius = 1
+shadows = 1
+shadows_length = 3

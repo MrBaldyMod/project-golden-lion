@@ -317,6 +317,7 @@ void SaveAll() {
         {"", "atmosphere", lighting::g_atmosphere ? "true" : "false"},
         {"", "dynamic_lights", lighting::g_lights ? "true" : "false"},
         {"", "ssao", lighting::g_ssao ? "true" : "false"},
+        {"", "contact_shadows", lighting::g_shadows ? "true" : "false"},
         {"", "audio_output", std::to_string(s.audio_output)},
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
@@ -605,6 +606,15 @@ std::vector<Row> Rows(int tab) {
                                 g_changed = true;
                             },
                             nullptr});
+            rows.push_back({"Shadows",
+                            "Things on screen block the dynamic lights: a crate or a soldier between a flash and the "
+                            "wall behind it leaves a shadow (contact shadows, from the depth of the scene).",
+                            [] { return std::string(lighting::g_shadows ? "On" : "Off"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(lighting::g_shadows).store(!lighting::g_shadows);
+                                g_changed = true;
+                            },
+                            nullptr, 14});
             rows.push_back({"Ambient occlusion",
                             "Shade in corners, creases and on the ground under things, from the depth of the scene "
                             "(SSAO). Strength per level in resources\\lighting.toml.",

@@ -5,6 +5,7 @@
 // Atmosphere (step 2): god rays toward the level's sun and distance fog, tuned per level in resources\lighting.toml.
 // Dynamic lights (step 3): the game's own lights (explosions, muzzle flashes, fires) light the world's pixels too.
 // Lamps: lights of our own at chosen spots, per level (placed with the dev editor), drawn with the dynamic lights.
+// Contact shadows: each lit pixel looks along the depth toward its light; something on screen in the way shadows it.
 // Ambient occlusion (step 3): corners and creases darkened, from the depth (half size, blurred in the composite).
 // The check views (dev build, F4) show the rebuilt positions; the dev editor (F2) tunes a level live.
 #include <cstdint>
@@ -24,6 +25,7 @@ namespace lighting {
 extern bool g_atmosphere;  // atmosphere in settings.toml: god rays and fog where the level has them (default off)
 extern bool g_lights;      // dynamic_lights in settings.toml: the game's lights light the world (default off)
 extern bool g_ssao;        // ssao in settings.toml: ambient occlusion on the world (default off)
+extern bool g_shadows;     // contact_shadows in settings.toml: things on screen block the dynamic lights (default off)
 extern bool g_editing;     // the dev editor is open: atmosphere and lights drawn whatever the settings
 
 // the check view: 0 off, else one of these drawn over the world before the weapon
@@ -58,6 +60,8 @@ struct Params {
     float lights_range = 1;              // times each light's own radius
     float ao = 1;                        // ambient occlusion strength, 0 none
     float ao_radius = 1;                 // units around a point that shade it
+    float shadows = 1;                   // contact shadow strength, 0 none (1: a blocked light is gone)
+    float shadows_length = 3;            // units from each pixel toward its light that are looked along
     std::vector<Lamp> lamps;             // drawn with the dynamic lights
 };
 
