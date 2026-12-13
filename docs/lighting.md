@@ -45,7 +45,88 @@ level shows them only once it has been tuned.
   view and the sun; 180 keeps them always).
 - **Fog:** by distance from the eye past `fog_start`, density `fog` per 100 units, towards `fog_colour`; not on the
   sky.
-- A full-size pass lays the fog on the frame, then adds the rays in the sun's colour times `rays`.
+- A full-size pass lights the frame by the game's lights (below), lays the fog on it, then adds the rays in the
+  sun's colour times `rays`.
 
 The dev build's editor (F2) changes the current level's values live. V puts the sun where you look, and Enter saves
 the level's table.
+
+## The game's lights
+
+The game makes short-lived lights for explosions (`0x970CE`, light `0x9BCE1511`, placed a little above the blast),
+weapon fire (`0x98427`, attached to the gun), scripts (`0x22249`) and soldier effects (`0x31B9B`, `0x3206C`). They
+are objects of 0xB0 bytes (constructor `0x435E0`, base vtable `0x12F898`, subclasses `0x12F9B8` and `0x12FAD8`) in
+two pools of the light manager `0x19A1F8`, created by `0x43760` (by name, from a table) and `0x43770` (by template):
+
+| Manager | Pool |
+| --- | --- |
+| `+0x30` | storage, `+0x34` live list head (`0x19A22C`), `+0x38` free list, `+0x40` count |
+| `+0x44` | storage, `+0x48` live list head (`0x19A240`), `+0x4C` free list, `+0x54` count |
+| `+0x2C` | the scene each light is added to (`0x74400`) and taken from (`0x74440`) |
+
+| Light | |
+| --- | --- |
+| `+0x30` | matrix (64 bytes, rows); its owner sets it whole (vtable `+0xE0`); the place is the last row, `+0x60` |
+| `+0x70` | colour RGBA floats: the template's colour bytes for the animation frame times its intensity (`0x43290`) |
+| `+0x80` | 90.0 at construction |
+| `+0x84` | radius: template `+0x2E` (short) / 16; vtable `+0x48` tests that sphere against the view |
+| `+0x90` | template: `+0x70` play mode (0 once, then freed; 1 loop; 2 back and forth), `+0x72` frames, `+0x74` colours (4 bytes a frame), `+0x78` intensities (float a frame) |
+| `+0x94` | animation frame (word), `+0x96` direction bit |
+| `+0xA0` | next in its list |
+
+`dynamic_lights` in settings.toml and PC Options > Display (default off). After each gameplay frame (`0xA8230`
+override) the game thread copies the live lights (place, radius, colour / 255). The composite pass takes the 32
+nearest the eye and adds, to each world pixel within a light's radius times `lights_range`: its colour x (1 -
+distance / radius)^2 x the facing (the normal rebuilt from depth, `0.25 + 0.75 x cos`, soft as the normals are
+rough), times `lights` and times the pixel's colour plus 0.08, so dark places still catch some. Not on the sky, and
+the first-person weapon (drawn after the pass) is left as the game lights it. The dev build logs each kind of light
+once (`lighting: game light`), to set the scale by.
+
+Only grenades make a light of the game's own in play (template `81EEE184`: warm white 253 245 232 of 255, radius
+8). The light at `0x98427` (`0xA2401755`) is a projectile's; muzzle flashes and other explosions have none. So we
+add our own:
+- **Muzzle flashes:** the hook at `0x991D6` in `FireBullet` (after the shot's sounds, esi the weapon; gunfire.cpp
+  shares it) queues the weapon. The weapon update's `0x99596` is reached by the player's shots only; at the frame's
+  end a short light (0.07 s, warm, radius 5; 2.5 for other soldiers) goes a little ahead of the shooter: for the player ahead of and below
+  the camera (`0x2FBEA0 +0x40`: right, forward, up, place), for others chest high ahead of the holder (weapon
+  `+0x300`; a soldier's matrix rows are at `+0x22B0`, `+0x22C0`, `+0x22D0` and its place at `+0x22E0`, its vtable
+  `+0x38`..`+0x44`; the player's `+0x30` block is all zero). Grenade throws (weapon type `+0x2E4` 33 or 34) go
+  through the same spot and get none.
+- **Explosions:** particle systems live in two lists (manager `0x1B4C40 +0x54`, next `+0x120`; whole-record pool
+  `0x1B4CA8`, next `+0x100`), each keeping its matrix at `+0x90` (place `+0xC0`) and record at `+0xF0` (id at
+  `+0x48`). A system not in last frame's list is new; ids in our table get a light. The dev build logs new ids
+  (`lighting: effect`) with their record's colours and sizes and distance from the eye, to fill the table.
+
+Particle records seen together in play (one frame, one place), from the dev log:
+
+| Blast | Records | Light on |
+| --- | --- | --- |
+| grenade (`0x96FE0`) | `1CD6E4B5` (additive flash), `4F2B8179`, `FB394D09`; `4822CD8F` in water | the game's own light |
+| shell / mortar | `25577D51` (additive white flash), `D63D87E2`, `4F34D658`, `BC5E2CEB` | `25577D51` |
+| larger (barrels, vehicles, scripted) | `2710573F` (additive white flash), `E53CDD2D`, `B58DBEDD`, `3E400F96`, `A7495E2C`, `E00B3A16`, `22E95DB3`, `44B676DB`, `DDBF2761` | `2710573F` |
+
+The record's render type `+0x79` is 0 for additive (flashes, sparks), 2 for blended (smoke, dust). Its colours are
+RGB bytes at `+0x71`, `+0x75`, `+0x7A`. Fires are systems that run until removed (life `+0x88` = 0) with a warm
+yellow first colour (`58CA9194`: FF FF 74 to 76 00 00; `24B0B10E`; fires placed by the level have id 0: campfires
+sizes up to 0.9, a burning haybale up to 3.7). Any such system is lit while it lives, flickering, its reach
+(4 + 3 x size), strength (1 + size / 2) and height (0.3 + 0.4 x size) set by the largest of its sizes `+0xCC`..`+0xD8`;
+at most 64 a frame (the 64 lights nearest the eye are drawn, after lights closer than 0.5 m to each other are merged into one: colours summed, the colour-weighted middle, the largest radius; the windmill's bursts had filled a 32 limit and flickered as the cut changed).
+
+A burning windmill's sails make `AC887211` (additive, 0.08 s, its particles 0.8 s) about 50 times a second along the
+sails as they turn. Each gets a short weak light (0.8 s), so together they glow along the sails.
+
+The light is laid on the pixel's colour half from its neighbourhood (four pixels two away), so dark seams in a texture
+don't stand out more as the light gets stronger; a pixel whose normal can't be rebuilt (neighbours with no depth)
+takes one facing the eye, and anything not finite is dropped.
+
+The levels have hairline cracks between polygons (1-2 pixels with no depth, or far geometry behind them). Unlit,
+they showed as black lines next to a strongly lit wall. A pixel farther than both its neighbours on an axis (across,
+down or a diagonal; both sides within 10% of each other and at least 2% nearer than it) takes their mean depth (a
+plane's stored depth is linear across the screen), the neighbour's normal and the neighbourhood's colour. Fog uses
+the filled depth too. The F4 normals view shows filled pixels in magenta.
+
+Depth precision: the inverse view x projection takes the clip z/w, which is 1 - d for the stored d. Computing 1 - d
+in the shader and then the inverse's rows (whose near-plane terms are large and nearly cancel) lost most of d's
+precision: positions came back in steps a few pixels wide, the rebuilt normals striped (every ~7 pixels on a wall at
+a distance) and strong lights drew them as dark vertical lines. The shaders now get the inverse with that 1 - d
+folded in on the CPU in doubles (`Invert`'s rows), so they take d as stored.

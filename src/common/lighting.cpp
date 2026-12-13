@@ -15,6 +15,15 @@
 // adding up what shines on the way (sky pixels, no depth, brighter than a threshold, plus a disc at the sun if the
 // level asks for one), each step weighing less. A full-size pass then adds them, in the sun's colour, over the frame
 // with the fog (by distance from the eye, past a start) laid on first.
+//
+// Dynamic lights: the game keeps its lights (CLight-like objects, 0xB0 bytes, vtable 0x12F898 and subclasses) in two
+// pools of the light manager 0x19A1F8, each a list of the live ones (heads 0x19A22C and 0x19A240, next at +0xA0).
+// A light's matrix is at +0x30 (its owner sets it, vtable +0xE0; the place is the last row, +0x60), its colour at
+// +0x70 (RGBA, the template's colour bytes times its intensity for the animation frame, 0x43290) and its radius at
+// +0x84 (template +0x2E / 16; vtable +0x48 tests that sphere against the view). After each gameplay frame the game
+// thread copies them; the composite pass adds each one's light to the world's pixels within its radius, by the
+// distance and the surface's normal (rebuilt from the depth), times the pixel's own colour plus a little so dark
+// places still catch it.
 #include "lighting.h"
 
 #ifndef NOMINMAX
@@ -36,12 +45,14 @@
 #include <map>
 #include <mutex>
 #include <sstream>
+#include <vector>
 
 #include "app/app.h"
 #include "core/log.h"
 #include "gpu/ext.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
+#include "frame_rate.h"
 #include "widescreen.h"
 
 namespace fs = std::filesystem;
@@ -50,6 +61,7 @@ using Microsoft::WRL::ComPtr;
 namespace lighting {
 
 bool g_atmosphere = false;
+bool g_lights = false;
 bool g_editing = false;
 int g_check_view = kOff;
 
@@ -66,6 +78,51 @@ constexpr uint32_t kMission = 0x2FA434, kLevelNumber = 0x2FA438;
 constexpr int kCandidates = 8;
 constexpr float kPi = 3.14159265f;
 constexpr DXGI_FORMAT kRaysFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+// the light manager's lists of live lights (heads), the next light at +0xA0
+constexpr uint32_t kLightLists[2] = {0x19A22C, 0x19A240};
+constexpr uint32_t kLightNext = 0xA0, kLightPlace = 0x60, kLightColour = 0x70, kLightRadius = 0x84;
+constexpr uint32_t kLightTemplate = 0x90;
+constexpr int kMaxLights = 64;  // drawn a frame, the nearest the eye first (the pass takes up to 1024 floats)
+constexpr float kMergeDistance = 0.5f;  // lights closer than this are drawn as one (the windmill's flame bursts)
+constexpr float kLightLift = 0.08f;  // added to the pixel's colour before the light multiplies it
+// our own lights: muzzle flashes (each shot, 0x99596) and explosions (new particle systems by record id)
+constexpr uint32_t kWeaponOwner = 0x300;      // weapon: the soldier holding it
+constexpr uint32_t kWeaponType = 0x2E4;       // weapon: its type (the player's slot); 33 and 34 are grenades
+constexpr uint32_t kSoldierMatrix = 0x22B0;   // a soldier's matrix: rows +0x22B0, +0x22C0 (front), +0x22D0, place
+constexpr uint32_t kSoldierPlace = 0x22E0;    // +0x22E0 (its vtable +0x38 GetPosition, 0x560E0)
+constexpr uint32_t kCameraWorld = 0x2FBEA0 + 0x40;  // the main camera's matrix: right, forward, up, place
+constexpr uint32_t kPlayers = 0x2FC188 + 8, kPlayerCount = 0x147C94;
+constexpr uint32_t kPaused = 0x2FA370 + 0x6C;  // byte
+// the particle systems' live lists (manager 0x1B4C40 +0x54, next +0x120; whole-record pool +0x68, next +0x100);
+// a system keeps its matrix at +0x90 (place +0xC0) and its record at +0xF0 (id at +0x48)
+constexpr struct {
+    uint32_t head, next;
+} kEffectLists[2] = {{0x1B4C94, 0x120}, {0x1B4CA8, 0x100}};
+constexpr uint32_t kEffectPlace = 0xC0, kEffectRecord = 0xF0, kRecordId = 0x48;
+constexpr uint32_t kRecordLife = 0x88, kRecordColour = 0x71;  // the system's life (0: runs until removed); RGB bytes
+struct EffectLight {
+    uint32_t id;
+    uint32_t colour;  // RRGGBB at full strength
+    float strength, radius, seconds;
+    float up;  // raised this far above the effect's place (blasts sit on the ground)
+};
+// particle records that get a light (the ids are the same in every level), each the additive white flash of an
+// explosion seen with the rest of it in play (docs/lighting.md)
+constexpr EffectLight kEffectLights[] = {
+    {0x25577D51, 0xFFB060, 3.0f, 12.0f, 0.35f, 1.0f},  // shell / mortar blasts
+    {0x2710573F, 0xFFA050, 4.0f, 16.0f, 0.5f, 0.5f},   // larger blasts: barrels, vehicles, scripted
+    // flame bursts the game makes many a second along something burning (the windmill's sails): short lights
+    // that overlap into a glow following them
+    {0xAC887211, 0xFF8C3C, 0.5f, 9.0f, 0.8f, 0.0f},
+};
+// a fire: a system that runs until removed whose first colour is a warm yellow; lit while it lives, flickering
+// by the flame's size (the largest of the record's sizes +0xCC..+0xD8): a campfire about 0.9, a burning haybale 3.7
+constexpr uint32_t kRecordSizes = 0xCC;
+constexpr uint32_t kFireColour = 0xFF9040;
+constexpr int kMaxFires = 64;  // the render takes the nearest
+constexpr uint32_t kMuzzleColour = 0xFFC070;
+constexpr float kMuzzleStrength = 1.6f, kMuzzleRadius = 5.0f, kMuzzleSeconds = 0.07f;
+constexpr float kEnemyMuzzleRadius = 2.5f;  // other soldiers' flashes reach half as far
 
 // ---- shaders ----
 
@@ -82,33 +139,59 @@ O vs(uint id : SV_VertexID) {
     return o;
 }
 float Depth(int2 px, float2 size) { return depth.Load(int3(clamp(px, int2(0, 0), int2(size) - 1), 0)); }
-// a pixel's world position; depth is stored reversed, 1 - z/w
-float3 World(float4 m[4], int2 px, float2 size) {
+// a pixel's world position; depth is stored reversed, 1 - z/w, and m's rows take it as it is
+float3 WorldAt(float4 m[4], int2 px, float d, float2 size) {
     float2 ndc = (float2(px) + 0.5) / size * float2(2, -2) + float2(-1, 1);
-    float4 c = float4(ndc, 1 - Depth(px, size), 1);
+    float4 c = float4(ndc, d, 1);  // m takes the stored depth (see Invert)
     float4 p = float4(dot(m[0], c), dot(m[1], c), dot(m[2], c), dot(m[3], c));
     return p.xyz / p.w;
+}
+float3 World(float4 m[4], int2 px, float2 size) { return WorldAt(m, px, Depth(px, size), size); }
+// the depth with the level's hairline cracks between polygons (1-2 pixels, the sky or something far behind showing
+// through) filled from the surface either side. axis: the offset to a pixel of that surface, 0 when not a crack.
+// A plane's stored depth is linear across the screen, so the middle of the two sides is its depth.
+float Filled(int2 px, float2 size, out int2 axis) {
+    float d = Depth(px, size);
+    axis = int2(0, 0);
+    static const int2 kAxes[4] = {int2(1, 0), int2(0, 1), int2(1, 1), int2(1, -1)};
+    [unroll] for (int s = 1; s <= 2; s++) {
+        [unroll] for (int k = 0; k < 4; k++) {
+            int2 o = kAxes[k] * s;
+            float a = Depth(px + o, size), b = Depth(px - o, size);
+            float lo = min(a, b), hi = max(a, b);
+            // both sides nearer than this pixel by a margin, and about as near as each other (one surface)
+            if (lo > 0 && hi - lo < hi * 0.1 && d < lo * 0.98) {
+                axis = a >= b ? o : -o;
+                return (a + b) * 0.5;
+            }
+        }
+    }
+    return d;
 }
 // the eye: its clip position is (0, 0, z, 0)
 float3 Eye(float4 m[4]) {
     float4 e = float4(m[0].z, m[1].z, m[2].z, m[3].z);
     return e.xyz / e.w;
 }
+// the surface's normal at c (the pixel's world position), facing the eye; from the nearer neighbour on each axis, so
+// an edge takes the surface the pixel is on
+float3 Normal(float4 m[4], int2 px, float3 c, float2 size) {
+    float3 r = World(m, px + int2(1, 0), size) - c, l = c - World(m, px - int2(1, 0), size);
+    float3 u = World(m, px + int2(0, 1), size) - c, d = c - World(m, px - int2(0, 1), size);
+    // a neighbour with no depth (the sky) is far off or not finite: the other side is taken
+    float3 dx = !(dot(r, r) >= dot(l, l)) ? r : l;
+    float3 dy = !(dot(u, u) >= dot(d, d)) ? u : d;
+    float3 n = cross(dx, dy);
+    float len2 = dot(n, n);
+    // no surface to be had (a sliver against the sky): facing the eye
+    n = len2 > 1e-12 && len2 < 1e30 ? n * rsqrt(len2) : normalize(Eye(m) - c);
+    return dot(n, Eye(m) - c) < 0 ? -n : n;
+}
 )";
 
 // check view: t1 the frame so far; opt.x the view
 const char* kCheckBody = R"(
 cbuffer P : register(b1) { float4 inv[4]; float4 opt; };
-// from the nearer neighbour on each axis, so an edge takes the surface the pixel is on
-float3 Normal(int2 px, float3 c) {
-    float3 r = World(inv, px + int2(1, 0), opt.yz) - c, l = c - World(inv, px - int2(1, 0), opt.yz);
-    float3 u = World(inv, px + int2(0, 1), opt.yz) - c, d = c - World(inv, px - int2(0, 1), opt.yz);
-    float3 dx = dot(r, r) < dot(l, l) ? r : l;
-    float3 dy = dot(u, u) < dot(d, d) ? u : d;
-    float3 n = cross(dx, dy);
-    n = dot(n, n) > 0 ? normalize(n) : float3(0, 0, 1);
-    return dot(n, Eye(inv) - c) < 0 ? -n : n;
-}
 float4 check(O i) : SV_Target {
     int2 px = int2(i.p.xy);
     float3 col = scene.Load(int3(px, 0)).rgb;
@@ -118,6 +201,9 @@ float4 check(O i) : SV_Target {
     float dist = length(w - Eye(inv));
     float dw = max(fwidth(dist), 1e-4);
     int view = (int)opt.x;
+    int2 axis;
+    Filled(px, opt.yz, axis);
+    if (view == 2 && any(axis != 0)) return float4(1, 0, 1, 1);  // a crack the lights fill: magenta
     if (d <= 0) return float4(col * 0.3, 1);  // nothing with depth here (the sky): dimmed
     if (view == 1) {
         // a line each game unit, brighter each 10; x red, y green, z blue. They must stay put on the surfaces as the
@@ -128,7 +214,7 @@ float4 check(O i) : SV_Target {
         float3 axis = float3(1, 0.2, 0.2) * l.x + float3(0.2, 1, 0.2) * l.y + float3(0.3, 0.5, 1) * l.z;
         return float4(lerp(col * 0.6, saturate(axis), saturate(max(l.x, max(l.y, l.z)))), 1);
     }
-    if (view == 2) return float4(Normal(px, w) * 0.5 + 0.5, 1);  // world normal: a floor keeps its colour as you turn
+    if (view == 2) return float4(Normal(inv, px, w, opt.yz) * 0.5 + 0.5, 1);  // world normal: a floor keeps its colour as you turn
     // distance from the eye: fades over about 40 units, a band every 10
     float g = exp(-dist / 40);
     float band = 1 - saturate(abs(frac(dist / 10 + 0.5) - 0.5) / (dw / 10 * 1.5));
@@ -171,18 +257,52 @@ float4 rays(O i) : SV_Target {
 }
 )";
 
-// the frame with fog and the rays: t2 the rays (half size, filtered); sunc the rays' colour times strength; fogc the
-// fog's colour and its density a unit; fogp: start, rays on; opt.yz the frame's size
+// the frame with the lights, the fog and the rays: t2 the rays (half size, filtered); sunc the rays' colour times
+// strength; fogc the fog's colour and its density a unit; fogp: start, rays on; lp: light count, strength, lift;
+// lt: each light's place and radius, then its colour; opt.yz the frame's size
 const char* kCompositeBody = R"(
-cbuffer P : register(b1) { float4 inv[4]; float4 opt; float4 sunc; float4 fogc; float4 fogp; };
+cbuffer P : register(b1) { float4 inv[4]; float4 opt; float4 sunc; float4 fogc; float4 fogp; float4 lp; float4 lt[128]; };
 Texture2D raytex : register(t2);
+// a crack pixel (axis != 0) takes the normal of the surface beside it: its own neighbours along the crack are cracks
+float3 Lit(int2 px, float3 w, int2 axis) {
+    int2 at = px + axis;
+    float3 n = Normal(inv, at, any(axis != 0) ? World(inv, at, opt.yz) : w, opt.yz);
+    float3 sum = 0;
+    int count = (int)lp.x;
+    for (int k = 0; k < count; k++) {
+        float4 a = lt[k * 2];
+        float3 d = a.xyz - w;
+        float r2 = dot(d, d);
+        if (r2 >= a.w * a.w) continue;
+        float dist = sqrt(r2);
+        float fall = 1 - dist / a.w;
+        // facing the light, softened: the rebuilt normals are rough and the game's own lights are soft
+        float facing = saturate(dot(n, d / max(dist, 1e-3)) * 0.75 + 0.25);
+        sum += lt[k * 2 + 1].rgb * fall * fall * facing;
+    }
+    return sum;
+}
 float4 composite(O i) : SV_Target {
     int2 px = int2(i.p.xy);
     float4 col = scene.Load(int3(px, 0));
-    if (fogc.w > 0 && Depth(px, opt.yz) > 0) {
-        float dist = length(World(inv, px, opt.yz) - Eye(inv));
-        float f = 1 - exp(-max(dist - fogp.x, 0) * fogc.w);
-        col.rgb = lerp(col.rgb, fogc.rgb, f);
+    int2 axis;
+    float d = Filled(px, opt.yz, axis);
+    if (d > 0) {
+        float3 w = WorldAt(inv, px, d, opt.yz);
+        if (lp.x > 0) {
+            float3 light = Lit(px, w, axis);
+            // the surface's colour, half from its neighbourhood: a dark seam or gap in a texture isn't made to stand
+            // out more as the light gets stronger
+            float3 near = (scene.Load(int3(px + int2(2, 0), 0)).rgb + scene.Load(int3(px - int2(2, 0), 0)).rgb +
+                           scene.Load(int3(px + int2(0, 2), 0)).rgb + scene.Load(int3(px - int2(0, 2), 0)).rgb) * 0.25;
+            // a crack shows what's behind: the surface's colour is all from its neighbourhood
+            float3 add = light * lp.y * (lerp(col.rgb, near, any(axis != 0) ? 1.0 : 0.5) + lp.z);
+            if (all(add >= 0) && all(add < 1e4)) col.rgb += add;
+        }
+        if (fogc.w > 0) {
+            float f = 1 - exp(-max(length(w - Eye(inv)) - fogp.x, 0) * fogc.w);
+            col.rgb = lerp(col.rgb, fogc.rgb, f);
+        }
     }
     if (fogp.y > 0) col.rgb += raytex.SampleLevel(ls, i.uv, 0).rgb * sunc.rgb;
     return col;
@@ -193,8 +313,11 @@ const std::string kCheckHlsl = std::string(kCommonHlsl) + kCheckBody;
 const std::string kRaysHlsl = std::string(kCommonHlsl) + kRaysBody;
 const std::string kCompositeHlsl = std::string(kCommonHlsl) + kCompositeBody;
 
-// inverse of a 4x4 matrix (rows), false when singular
-bool Invert(const float m[16], float out[16]) {
+// inverse of a 4x4 matrix (rows), false when singular. rows: the same for the shaders, taking the stored depth d
+// where the inverse takes the clip z/w = 1 - d: in floats, 1 - d and the inverse's large near-plane terms cancelling
+// lost most of d (surfaces came back in steps a few pixels wide, so their normals striped). Folded in here in
+// doubles, the w row's constant is the small difference itself.
+bool Invert(const float m[16], float out[16], float rows[16]) {
     double a[16], inv[16];
     for (int i = 0; i < 16; i++) a[i] = m[i];
     inv[0] = a[5] * a[10] * a[15] - a[5] * a[11] * a[14] - a[9] * a[6] * a[15] + a[9] * a[7] * a[14] +
@@ -232,6 +355,12 @@ bool Invert(const float m[16], float out[16]) {
     double det = a[0] * inv[0] + a[1] * inv[4] + a[2] * inv[8] + a[3] * inv[12];
     if (!(std::fabs(det) > 1e-30)) return false;
     for (int i = 0; i < 16; i++) out[i] = float(inv[i] / det);
+    for (int i = 0; i < 4; i++) {
+        rows[i * 4] = out[i * 4];
+        rows[i * 4 + 1] = out[i * 4 + 1];
+        rows[i * 4 + 2] = float(-inv[i * 4 + 2] / det);
+        rows[i * 4 + 3] = float((inv[i * 4 + 3] + inv[i * 4 + 2]) / det);
+    }
     return true;
 }
 
@@ -286,6 +415,9 @@ const char* kHeader = R"(# Atmosphere per level (docs/lighting.md): god rays and
 #   fog                 fog density, per 100 units past fog_start (0 none)
 #   fog_start           units from the eye where the fog starts
 #   fog_colour          RRGGBB
+#   lights              strength of the game's own lights (explosions, muzzle flashes, fires) on the world, drawn
+#                       while dynamic_lights = true in settings.toml (0 none)
+#   lights_range        times each light's own radius
 )";
 
 void ReadParams(const toml::table& t, Params& p) {
@@ -308,6 +440,8 @@ void ReadParams(const toml::table& t, Params& p) {
     f("fog", p.fog);
     f("fog_start", p.fog_start);
     colour("fog_colour", p.fog_colour);
+    f("lights", p.lights);
+    f("lights_range", p.lights_range);
 }
 
 std::string WriteParams(const Params& p) {
@@ -315,9 +449,9 @@ std::string WriteParams(const Params& p) {
     std::snprintf(b, sizeof(b),
                   "sun_yaw = %.1f\nsun_pitch = %.1f\nsun_colour = \"%06X\"\nrays = %.3g\nrays_length = %.3g\n"
                   "rays_decay = %.4g\nrays_threshold = %.3g\nrays_reach = %.0f\nsun_glow = %.3g\nsun_size = %.3g\nfog = %.3g\n"
-                  "fog_start = %.3g\nfog_colour = \"%06X\"\n",
+                  "fog_start = %.3g\nfog_colour = \"%06X\"\nlights = %.3g\nlights_range = %.3g\n",
                   p.sun_yaw, p.sun_pitch, p.sun_colour, p.rays, p.rays_length, p.rays_decay, p.rays_threshold,
-                  p.rays_reach, p.sun_glow, p.sun_size, p.fog, p.fog_start, p.fog_colour);
+                  p.rays_reach, p.sun_glow, p.sun_size, p.fog, p.fog_start, p.fog_colour, p.lights, p.lights_range);
     return b;
 }
 
@@ -388,9 +522,20 @@ Params ParamsFor(const std::string& level) {
 
 // ---- the frame (render thread only) ----
 
+// one of the game's lights, as the game thread copied it
+struct GameLight {
+    float place[3];
+    float radius;
+    float colour[3];  // 0..1 a channel at intensity 1
+};
+std::mutex g_lights_mutex;
+std::vector<GameLight> g_game_lights;  // the latest gameplay frame's, under g_lights_mutex
+std::vector<GameLight> g_draw_lights;  // render thread: the frame's
+
 struct Frame {
     int view = kOff;          // g_check_view as of the frame's start
-    bool atmosphere = false;  // rays or fog to draw this frame
+    bool atmosphere = false;  // rays, fog or lights to draw this frame
+    bool lights = false;      // the game's lights wanted this frame
     Params params;
     bool in_play = false;   // as of the frame's start
     bool world = false;     // a world draw was seen
@@ -411,6 +556,8 @@ uint32_t g_passes = 0;
 int64_t g_log_ms = 0;
 std::atomic<uint64_t> g_stats{0};  // world_draws | matched << 24 | ran << 48 (packed for one store)
 std::atomic<uint32_t> g_stat_passes{0};
+std::atomic<uint32_t> g_stat_lights{0};
+uint32_t g_lights_drawn = 0;
 
 // the half-size rays texture and its target view
 struct RaysTexture {
@@ -540,7 +687,7 @@ bool SunOnScreen(const float m[16], const Params& p, float uv[2], float& fade) {
     return true;
 }
 
-void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], ID3D12Resource* scene) {
+void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const float rows[16], ID3D12Resource* scene) {
     Frame& f = g_frame;
     const Params& p = f.params;
     gpu::Target& rt = *f.rt;
@@ -562,9 +709,53 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], ID3D12
     } else {
         rays = false;
     }
-    if (!rays && !(p.fog > 0)) return;
-    float k[32] = {};
-    std::memcpy(k, inv, 16 * sizeof(float));
+    // the lights nearest the eye, at most kMaxLights
+    float eye[3] = {0, 0, 0};
+    if (std::fabs(inv[14]) > 1e-12f)
+        for (int i = 0; i < 3; i++) eye[i] = inv[i * 4 + 2] / inv[14];
+    float range = std::clamp(p.lights_range, 0.0f, 8.0f);
+    std::vector<std::pair<float, const GameLight*>> nearest;
+    // lights close together merged into one: their colours summed, placed at their colour-weighted middle, the
+    // largest radius. Many small lights then don't fight over the limit (which ones made the cut changed each frame:
+    // flicker), and the pass loops over fewer.
+    std::vector<GameLight> merged;
+    if (f.lights && p.lights > 0 && range > 0) {
+        std::vector<float> weight;
+        for (const GameLight& l : g_draw_lights) {
+            float w = l.colour[0] + l.colour[1] + l.colour[2];
+            size_t j = 0;
+            for (; j < merged.size(); j++) {
+                float d2 = 0;
+                for (int i = 0; i < 3; i++) d2 += (l.place[i] - merged[j].place[i]) * (l.place[i] - merged[j].place[i]);
+                if (d2 < kMergeDistance * kMergeDistance) break;
+            }
+            if (j == merged.size()) {
+                merged.push_back(l);
+                weight.push_back(w);
+                continue;
+            }
+            GameLight& m = merged[j];
+            float total = weight[j] + w;
+            if (total > 0)
+                for (int i = 0; i < 3; i++) m.place[i] = (m.place[i] * weight[j] + l.place[i] * w) / total;
+            for (int i = 0; i < 3; i++) m.colour[i] += l.colour[i];
+            m.radius = std::max(m.radius, l.radius);
+            weight[j] = total;
+        }
+    }
+    if (!merged.empty()) {
+        for (const GameLight& l : merged) {
+            float d2 = 0;
+            for (int i = 0; i < 3; i++) d2 += (l.place[i] - eye[i]) * (l.place[i] - eye[i]);
+            nearest.push_back({d2, &l});
+        }
+        std::sort(nearest.begin(), nearest.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        if (nearest.size() > size_t(kMaxLights)) nearest.resize(kMaxLights);
+    }
+    g_lights_drawn = uint32_t(nearest.size());
+    if (!rays && !(p.fog > 0) && nearest.empty()) return;
+    float k[36 + kMaxLights * 8] = {};
+    std::memcpy(k, rows, 16 * sizeof(float));
     k[17] = float(rt.w);
     k[18] = float(rt.h);
     Rgb(p.sun_colour, k + 20);
@@ -573,10 +764,21 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], ID3D12
     k[27] = std::max(p.fog, 0.0f) / 100.0f;
     k[28] = p.fog_start;
     k[29] = rays ? 1.0f : 0.0f;
+    k[32] = float(nearest.size());
+    k[33] = std::max(p.lights, 0.0f);
+    k[34] = kLightLift;
+    for (size_t i = 0; i < nearest.size(); i++) {
+        const GameLight& l = *nearest[i].second;
+        float* o = k + 36 + i * 8;
+        std::memcpy(o, l.place, 12);
+        o[3] = l.radius * range;
+        std::memcpy(o + 4, l.colour, 12);
+    }
     c.Transition(rt.res.Get(), rt.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
     ID3D12Resource* src[3] = {f.ds->res.Get(), scene, rays ? g_rays.res.Get() : nullptr};
     DXGI_FORMAT fmt[3] = {dfmt, rt.fmt, kRaysFormat};
-    c.Pass(kCompositeHlsl.c_str(), "composite", rt.fmt, c.View(rt), rt.w, rt.h, src, fmt, k, -1.0f, 32);
+    c.Pass(kCompositeHlsl.c_str(), "composite", rt.fmt, c.View(rt), rt.w, rt.h, src, fmt, k, -1.0f,
+           uint32_t(36 + nearest.size() * 8));
     g_passes++;
     f.ran = true;
 }
@@ -598,15 +800,15 @@ void Run(gpu::Context& c) {
         told_size = true;
         return;
     }
-    float inv[16];
-    if (!Invert(vp->m, inv)) return;
+    float inv[16], rows[16];
+    if (!Invert(vp->m, inv, rows)) return;
     if (f.view != kOff) Report(*vp);
     ID3D12Resource* scene = c.Feedback(*f.rt);
     if (!scene) return;
     c.Transition(f.ds->res.Get(), f.ds->state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     if (f.view != kOff) {
         float p[20] = {};
-        std::memcpy(p, inv, sizeof(inv));
+        std::memcpy(p, rows, sizeof(rows));
         p[16] = float(f.view);
         p[17] = float(f.rt->w);
         p[18] = float(f.rt->h);
@@ -617,7 +819,7 @@ void Run(gpu::Context& c) {
         f.ran = true;
         g_passes++;
     } else {
-        Atmosphere(c, vp->m, inv, scene);
+        Atmosphere(c, vp->m, inv, rows, scene);
     }
     // the frame's target back as the draws leave it (a pass that did nothing left it a copy source)
     c.Transition(f.rt->res.Get(), f.rt->state, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -719,15 +921,26 @@ void FrameDone() {
                       uint64_t(std::min<uint32_t>(vp ? vp->n : 0, 0xFFFFFF)) << 24 | uint64_t(f.ran) << 48;
     g_stats.store(packed, std::memory_order_relaxed);
     g_stat_passes.store(g_passes, std::memory_order_relaxed);
+    g_stat_lights.store(g_lights_drawn, std::memory_order_relaxed);
+    g_lights_drawn = 0;
     int view = std::atomic_ref<int>(g_check_view).load(std::memory_order_relaxed);
-    bool wanted = std::atomic_ref<bool>(g_atmosphere).load(std::memory_order_relaxed) ||
-                  std::atomic_ref<bool>(g_editing).load(std::memory_order_relaxed);
+    bool editing = std::atomic_ref<bool>(g_editing).load(std::memory_order_relaxed);
+    bool atmosphere = std::atomic_ref<bool>(g_atmosphere).load(std::memory_order_relaxed) || editing;
+    bool lights = std::atomic_ref<bool>(g_lights).load(std::memory_order_relaxed) || editing;
     f = Frame{};
     f.view = view;
-    if (wanted && view == kOff) {
+    g_draw_lights.clear();
+    if ((atmosphere || lights) && view == kOff) {
         CheckFile();
-        f.params = LevelParams();
-        f.atmosphere = f.params.rays > 0 || f.params.fog > 0;
+        Params p = LevelParams();
+        if (!atmosphere) p.rays = p.fog = 0;
+        if (lights) {
+            std::lock_guard lock(g_lights_mutex);
+            g_draw_lights = g_game_lights;
+        }
+        f.params = p;
+        f.lights = lights && p.lights > 0 && !g_draw_lights.empty();
+        f.atmosphere = p.rays > 0 || p.fog > 0 || f.lights;
     }
     f.in_play = (view != kOff || f.atmosphere) && widescreen::InPlay();
 }
@@ -735,7 +948,254 @@ void FrameDone() {
 Stats LastStats() {
     uint64_t p = g_stats.load(std::memory_order_relaxed);
     return {uint32_t(p & 0xFFFFFF), uint32_t((p >> 24) & 0xFFFFFF), g_stat_passes.load(std::memory_order_relaxed),
-            ((p >> 48) & 1) != 0};
+            ((p >> 48) & 1) != 0, g_stat_lights.load(std::memory_order_relaxed)};
+}
+
+namespace {
+
+// our own lights: placed by the game thread, faded over their time
+struct OwnLight {
+    float place[3];
+    float radius;
+    float colour[3];
+    float age, seconds;
+};
+std::vector<OwnLight> g_own;
+std::vector<uint32_t> g_shots;  // weapons that fired since the last gameplay frame's end
+std::vector<std::pair<uint32_t, uint32_t>> g_effects_seen;  // last frame's systems: (system, record)
+
+float F(uint32_t va) { return kernel::G<float>(va); }
+uint32_t U(uint32_t va) { return kernel::G<uint32_t>(va); }
+
+void AddOwn(const float place[3], uint32_t colour, float strength, float radius, float seconds) {
+    if (g_own.size() >= 64) g_own.erase(g_own.begin());
+    OwnLight o{};
+    std::memcpy(o.place, place, 12);
+    o.radius = radius;
+    Rgb(colour, o.colour);
+    for (float& c : o.colour) c *= strength;
+    o.seconds = seconds;
+    g_own.push_back(o);
+}
+
+bool IsPlayer(uint32_t soldier) {
+    uint32_t n = std::min<uint32_t>(U(kPlayerCount), 4);
+    for (uint32_t i = 0; i < n; i++)
+        if (U(kPlayers + i * 4) == soldier) return true;
+    return false;
+}
+
+void MuzzleLights() {
+    for (uint32_t weapon : g_shots) {
+        uint32_t type = U(weapon + kWeaponType);
+        if (type == 33 || type == 34) continue;  // a grenade thrown
+        uint32_t owner = U(weapon + kWeaponOwner);
+        float place[3];
+        bool player = owner && IsPlayer(owner);
+        if (player) {
+            // the player's view: a little ahead of the eye and below it, where the gun's muzzle is
+            for (int i = 0; i < 3; i++)
+                place[i] = F(kCameraWorld + 0x30 + i * 4) + F(kCameraWorld + 0x10 + i * 4) * 0.8f -
+                           F(kCameraWorld + 0x20 + i * 4) * 0.15f;
+        } else if (owner) {
+            // a soldier: chest high, a little ahead
+            for (int i = 0; i < 3; i++)
+                place[i] = F(owner + kSoldierPlace + i * 4) + F(owner + kSoldierMatrix + 0x10 + i * 4) * 0.6f;
+            place[2] += 1.3f;
+        } else {
+            continue;
+        }
+        bool ok = true;
+        for (float v : place) ok = ok && std::isfinite(v) && std::fabs(v) < 100000;
+        if (!ok) continue;
+#if MOHF_DEV
+        static int told[2] = {0, 0};
+        if (told[player] < 12) {
+            told[player]++;
+            float cam[3] = {F(kCameraWorld + 0x30), F(kCameraWorld + 0x34), F(kCameraWorld + 0x38)};
+            LOGR("lighting: shot by %08X (%s) weapon %08X type %u: light at %.2f %.2f %.2f; owner place %.2f %.2f %.2f "
+                 "rows %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f; camera %.2f %.2f %.2f",
+                 owner, player ? "player" : "soldier", weapon, type, place[0], place[1], place[2],
+                 F(owner + kSoldierPlace), F(owner + kSoldierPlace + 4), F(owner + kSoldierPlace + 8),
+                 F(owner + kSoldierMatrix), F(owner + kSoldierMatrix + 4), F(owner + kSoldierMatrix + 8),
+                 F(owner + kSoldierMatrix + 0x10), F(owner + kSoldierMatrix + 0x14), F(owner + kSoldierMatrix + 0x18),
+                 F(owner + kSoldierMatrix + 0x20), F(owner + kSoldierMatrix + 0x24), F(owner + kSoldierMatrix + 0x28),
+                 cam[0], cam[1], cam[2]);
+        }
+#endif
+        AddOwn(place, kMuzzleColour, kMuzzleStrength, player ? kMuzzleRadius : kEnemyMuzzleRadius, kMuzzleSeconds);
+    }
+    g_shots.clear();
+}
+
+std::map<uint32_t, float> g_fire_records;  // record: its flame size, 0 when not a fire (kept while the level runs)
+float g_clock = 0;                          // seconds of play, for the fires' flicker
+
+float FireSize(uint32_t record) {
+    auto it = g_fire_records.find(record);
+    if (it != g_fire_records.end()) return it->second;
+    uint8_t r = kernel::G<uint8_t>(record + kRecordColour), g = kernel::G<uint8_t>(record + kRecordColour + 1),
+            b = kernel::G<uint8_t>(record + kRecordColour + 2);
+    bool fire = F(record + kRecordLife) == 0 && r >= 0xA0 && g >= 0x80 && b + 0x20 <= g;
+    float size = 0;
+    if (fire) {
+        for (int i = 0; i < 4; i++) {
+            float v = F(record + kRecordSizes + i * 4);
+            if (std::isfinite(v)) size = std::max(size, v);
+        }
+        size = std::clamp(size, 0.3f, 5.0f);
+#if MOHF_DEV
+        LOGR("lighting: fire effect %08X (record %08X, colour %02X%02X%02X, size %.2f)", U(record + kRecordId), record,
+             r, g, b, size);
+#endif
+    }
+    if (g_fire_records.size() > 4096) g_fire_records.clear();
+    g_fire_records[record] = size;
+    return size;
+}
+
+void EffectLights(std::vector<GameLight>& out) {
+    std::vector<std::pair<uint32_t, uint32_t>> now;
+    int fires = 0;
+    for (const auto& list : kEffectLists) {
+        int n = 0;
+        for (uint32_t e = U(list.head); e && n < 1024; e = U(e + list.next), n++) {
+            uint32_t record = U(e + kEffectRecord);
+            if (!record) continue;
+            now.push_back({e, record});
+            float size = fires < kMaxFires ? FireSize(record) : 0.0f;
+            if (size > 0) {
+                // a flame: lit while it lives, flickering (two waves a fire, set by where it is); a larger flame
+                // reaches further, shines brighter and sits higher
+                fires++;
+                GameLight g;
+                for (int i = 0; i < 3; i++) g.place[i] = F(e + kEffectPlace + i * 4);
+                g.place[2] += 0.3f + 0.4f * size;
+                float seed = g.place[0] * 0.37f + g.place[1] * 0.71f;
+                float k = 0.8f + 0.12f * std::sin(g_clock * 11.0f + seed) + 0.08f * std::sin(g_clock * 23.0f + seed * 2.3f);
+                g.radius = 4.0f + 3.0f * size;
+                Rgb(kFireColour, g.colour);
+                for (float& c : g.colour) c *= (1.0f + 0.5f * size) * k;
+                bool ok = true;
+                for (float v : g.place) ok = ok && std::isfinite(v) && std::fabs(v) < 100000;
+                if (ok) out.push_back(g);
+            }
+            if (std::find(g_effects_seen.begin(), g_effects_seen.end(), now.back()) != g_effects_seen.end()) continue;
+            // new this frame
+            uint32_t id = U(record + kRecordId);
+            float place[3] = {F(e + kEffectPlace), F(e + kEffectPlace + 4), F(e + kEffectPlace + 8)};
+#if MOHF_DEV
+            // each id now and then: what the game spawns, to pick the ones that get a light
+            static std::map<uint32_t, std::pair<int64_t, uint32_t>> told;  // id: last told, made since
+            auto& t = told[id];
+            t.second++;
+            int64_t ms = NowMs();
+            if (ms - t.first > 3000) {
+                float cam[3] = {F(kCameraWorld + 0x30), F(kCameraWorld + 0x34), F(kCameraWorld + 0x38)};
+                float d = std::sqrt((place[0] - cam[0]) * (place[0] - cam[0]) + (place[1] - cam[1]) * (place[1] - cam[1]) +
+                                    (place[2] - cam[2]) * (place[2] - cam[2]));
+                LOGR("lighting: effect %08X (%u made) at %.1f %.1f %.1f, %.1f from the eye; colours %06X %06X %06X, "
+                     "render %u, life %.2f, particle life %.2f, sizes %.2f %.2f %.2f %.2f %.2f",
+                     id, t.second, place[0], place[1], place[2], d, U(record + 0x71) & 0xFFFFFF,
+                     U(record + 0x75) & 0xFFFFFF, U(record + 0x7A) & 0xFFFFFF, kernel::G<uint8_t>(record + 0x79),
+                     F(record + 0x88), F(record + 0xE0), F(record + 0xCC), F(record + 0xD0), F(record + 0xD4),
+                     F(record + 0xD8), F(record + 0xDC));
+                t = {ms, 0};
+            }
+#endif
+            for (const EffectLight& l : kEffectLights) {
+                if (!l.id || l.id != id) continue;
+                float p[3] = {place[0], place[1], place[2] + l.up};
+                AddOwn(p, l.colour, l.strength, l.radius, l.seconds);
+            }
+        }
+    }
+    g_effects_seen.swap(now);
+}
+
+}  // namespace
+
+void Shot(uint32_t weapon) {
+    if (!std::atomic_ref<bool>(g_lights).load(std::memory_order_relaxed) &&
+        !std::atomic_ref<bool>(g_editing).load(std::memory_order_relaxed))
+        return;
+    if (g_shots.size() < 64) g_shots.push_back(weapon);
+}
+
+namespace {
+void OwnLights(std::vector<GameLight>& out) {
+    float dt = kernel::G<uint8_t>(kPaused) ? 0.0f : framerate::FaderTicks() / 60.0f;
+    g_clock += std::clamp(dt, 0.0f, 0.1f);
+    // the level's particle records move with the level
+    uint32_t level = U(kMission) << 8 | U(kLevelNumber);
+    static uint32_t last_level = 0;
+    if (level != last_level) g_fire_records.clear();
+    last_level = level;
+    MuzzleLights();
+    EffectLights(out);
+    for (size_t i = 0; i < g_own.size();) {
+        OwnLight& o = g_own[i];
+        float k = 1.0f - o.age / std::max(o.seconds, 1e-3f);
+        if (k <= 0) {
+            g_own.erase(g_own.begin() + i);
+            continue;
+        }
+        GameLight g;
+        std::memcpy(g.place, o.place, 12);
+        g.radius = o.radius;
+        for (int c = 0; c < 3; c++) g.colour[c] = o.colour[c] * k;
+        out.push_back(g);
+        o.age += std::clamp(dt, 0.0f, 0.1f);
+        i++;
+    }
+}
+}  // namespace
+
+void GameFrame() {
+    bool want = std::atomic_ref<bool>(g_lights).load(std::memory_order_relaxed) ||
+                std::atomic_ref<bool>(g_editing).load(std::memory_order_relaxed);
+    std::vector<GameLight> lights;
+    if (want && kernel::g_base) {
+        for (uint32_t head : kLightLists) {
+            int n = 0;
+            for (uint32_t l = kernel::G<uint32_t>(head); l && n < 256; l = kernel::G<uint32_t>(l + kLightNext), n++) {
+                GameLight g;
+                for (int i = 0; i < 3; i++) {
+                    g.place[i] = kernel::G<float>(l + kLightPlace + i * 4);
+                    g.colour[i] = kernel::G<float>(l + kLightColour + i * 4) / 255.0f;
+                }
+                g.radius = kernel::G<float>(l + kLightRadius);
+                bool ok = std::isfinite(g.radius) && g.radius > 0 && g.radius < 1000;
+                float most = 0;
+                for (int i = 0; i < 3; i++) {
+                    ok = ok && std::isfinite(g.place[i]) && std::isfinite(g.colour[i]);
+                    g.colour[i] = std::clamp(g.colour[i], 0.0f, 8.0f);
+                    most = std::max(most, g.colour[i]);
+                }
+                if (!ok || most <= 0) continue;
+#if MOHF_DEV
+                // each kind once: what the game gives, to set the scale by
+                static std::vector<uint32_t> seen;
+                uint32_t t = kernel::G<uint32_t>(l + kLightTemplate);
+                if (seen.size() < 64 && std::find(seen.begin(), seen.end(), t) == seen.end()) {
+                    seen.push_back(t);
+                    LOGR("lighting: game light %08X template %08X at %.2f %.2f %.2f radius %.2f colour %.3f %.3f %.3f "
+                         "(of 255: %.1f %.1f %.1f)",
+                         l, t, g.place[0], g.place[1], g.place[2], g.radius, g.colour[0], g.colour[1], g.colour[2],
+                         g.colour[0] * 255, g.colour[1] * 255, g.colour[2] * 255);
+                }
+#endif
+                lights.push_back(g);
+            }
+        }
+        OwnLights(lights);
+    } else {
+        g_own.clear();
+        g_shots.clear();
+        g_effects_seen.clear();
+    }
+    std::lock_guard lock(g_lights_mutex);
+    g_game_lights.swap(lights);
 }
 
 }  // namespace lighting

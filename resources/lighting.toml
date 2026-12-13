@@ -14,6 +14,9 @@
 #   fog                 fog density, per 100 units past fog_start (0 none)
 #   fog_start           units from the eye where the fog starts
 #   fog_colour          RRGGBB
+#   lights              strength of the game's own lights (explosions, muzzle flashes, fires) on the world, drawn
+#                       while dynamic_lights = true in settings.toml (0 none)
+#   lights_range        times each light's own radius
 
 [default]
 sun_yaw = 45.0
@@ -29,6 +32,25 @@ sun_size = 0.08
 fog = 0
 fog_start = 10
 fog_colour = "8C96A0"
+lights = 1
+lights_range = 1
+
+[level."1_2"]
+sun_yaw = 45.0
+sun_pitch = 35.0
+sun_colour = "FFE2B0"
+rays = 0
+rays_length = 0.85
+rays_decay = 0.96
+rays_threshold = 0.25
+rays_reach = 120
+sun_glow = 0
+sun_size = 0.01
+fog = 0
+fog_start = 10
+fog_colour = "8C96A0"
+lights = 1
+lights_range = 0.8
 
 [level."1_3"]
 sun_yaw = -25.0
@@ -41,6 +63,42 @@ rays_threshold = 0
 rays_reach = 150
 sun_glow = 0.3
 sun_size = 0.06
-fog = 0.5
+fog = 0.1
+fog_start = 5
+fog_colour = "46372D"
+lights = 1
+lights_range = 1
+
+[level."2_1"]
+sun_yaw = 39.0
+sun_pitch = 83.0
+sun_colour = "FFE2B0"
+rays = 0
+rays_length = 0.5
+rays_decay = 0.95
+rays_threshold = 1
+rays_reach = 120
+sun_glow = 0.5
+sun_size = 0.08
+fog = 0
 fog_start = 10
 fog_colour = "8C96A0"
+lights = 1
+lights_range = 1
+
+[level."6_2"]
+sun_yaw = 45.0
+sun_pitch = 35.0
+sun_colour = "FFE2B0"
+rays = 0
+rays_length = 0.85
+rays_decay = 0.96
+rays_threshold = 0.55
+rays_reach = 120
+sun_glow = 0
+sun_size = 0.08
+fog = 0
+fog_start = 10
+fog_colour = "8C96A0"
+lights = 1
+lights_range = 1

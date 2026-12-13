@@ -1456,9 +1456,11 @@ void D3D12Backend::Pass(const char* hlsl, const char* entry, DXGI_FORMAT rtv, D3
         sv.Texture2D.MipLevels = 1;
         dev_->CreateShaderResourceView(i < 3 ? src[i] : nullptr, &sv, Cpu(srv_heap_.Get(), slot + i, srv_inc_));
     }
-    Alloc cb = Upload(256, 256);
-    std::memset(cb.cpu, 0, 256);
-    std::memcpy(cb.cpu, p, std::min<uint32_t>(floats, 64) * sizeof(float));
+    floats = std::min<uint32_t>(floats, 1024);
+    uint32_t bytes = std::max<uint32_t>(256, (floats * 4 + 255) & ~255u);
+    Alloc cb = Upload(bytes, 256);
+    std::memset(cb.cpu, 0, bytes);
+    std::memcpy(cb.cpu, p, floats * sizeof(float));
     cl_->OMSetRenderTargets(1, &rh, FALSE, nullptr);
     SetFullViewport(w, h);
     if (blend >= 0) {

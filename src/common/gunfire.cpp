@@ -7,6 +7,7 @@
 // destroy is refused, and done once the sound ends (or after kKeptMs). A full module holding one ends the oldest first,
 // so a new sound still plays.
 #include "gunfire.h"
+#include "lighting.h"
 
 #include <algorithm>
 #include <chrono>
@@ -131,6 +132,7 @@ void MohfShotOwner(X86Context& ctx, uint8_t*) { g_player_shot = ctx.eax != 0; }
 
 // FireBullet, at 0x991D6: eax = the AEMS instance of the shot's sound (event 1, 0x7F780), -1 if none
 void MohfShotStarted(X86Context& ctx, uint8_t*) {
+    lighting::Shot(ctx.esi);  // every soldier's shot (esi = the weapon): its muzzle flash light (dynamic_lights)
     if (!g_tails || !g_player_shot || int32_t(ctx.eax) < 0) return;
     g_kept[g_kept_next] = ctx.eax;
     g_kept_next = (g_kept_next + 1) % kKept;

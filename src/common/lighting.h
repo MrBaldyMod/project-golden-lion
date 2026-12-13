@@ -3,6 +3,7 @@
 // renderer extension runs between draws. In play, each frame's view x projection is taken from the world's draws and
 // the world's depth is read before the first-person weapon, so a pass can rebuild every pixel's world position.
 // Atmosphere (step 2): god rays toward the level's sun and distance fog, tuned per level in resources\lighting.toml.
+// Dynamic lights (step 3): the game's own lights (explosions, muzzle flashes, fires) light the world's pixels too.
 // The check views (dev build, F4) show the rebuilt positions; the dev editor (F2) tunes a level live.
 #include <cstdint>
 #include <string>
@@ -16,7 +17,8 @@ struct Target;
 namespace lighting {
 
 extern bool g_atmosphere;  // atmosphere in settings.toml: god rays and fog where the level has them (default off)
-extern bool g_editing;     // the dev editor is open: atmosphere drawn whatever the setting
+extern bool g_lights;      // dynamic_lights in settings.toml: the game's lights light the world (default off)
+extern bool g_editing;     // the dev editor is open: atmosphere and lights drawn whatever the settings
 
 // the check view: 0 off, else one of these drawn over the world before the weapon
 enum CheckView : int { kOff = 0, kGrid, kNormals, kDepth, kCheckViews };
@@ -37,6 +39,8 @@ struct Params {
     float fog = 0;                       // fog density, per 100 units past fog_start; 0 none
     float fog_start = 10;                // units from the eye
     uint32_t fog_colour = 0x8C96A0;      // RRGGBB
+    float lights = 1;                    // dynamic light strength, 0 none
+    float lights_range = 1;              // times each light's own radius
 };
 
 // the current level as "mission_level" ("1_1", the data\1\1_1 folder), "" when not known; any thread
@@ -50,6 +54,11 @@ void SetLive(const Params* p);
 bool SaveLevel(const Params& p);
 // the last frame's view direction, in the Params angles; false before any frame in play
 bool ViewAngles(float& yaw, float& pitch);
+
+// game thread, after each gameplay frame (hooks.cpp, 0xA8230): the game's live lights taken for the next frame drawn
+void GameFrame();
+// game thread: a weapon has just fired (FireBullet, gunfire.cpp's 0x991D6 hook): a muzzle flash light at the next GameFrame
+void Shot(uint32_t weapon);
 
 // render thread, from the extension (widescreen.cpp): each draw's targets are bound; true binds them again
 bool Bound(gpu::Context& c, const gpu::State& s, gpu::Target* rt, gpu::Target* ds, bool pretransformed);
@@ -66,6 +75,7 @@ struct Stats {
     uint32_t matched;      // of those, how many had the chosen view x projection
     uint32_t passes;       // passes run
     bool ran;              // the frame's pass ran (in play, world depth found)
+    uint32_t lights;       // the game's lights drawn
 };
 Stats LastStats();
 

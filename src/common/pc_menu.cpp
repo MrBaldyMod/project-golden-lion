@@ -315,6 +315,7 @@ void SaveAll() {
         {"", "blood_splats", std::to_string(blood::g_splats_kept)},
         {"", "corpses", corpses::g_enabled ? "true" : "false"},
         {"", "atmosphere", lighting::g_atmosphere ? "true" : "false"},
+        {"", "dynamic_lights", lighting::g_lights ? "true" : "false"},
         {"", "audio_output", std::to_string(s.audio_output)},
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
@@ -591,6 +592,15 @@ std::vector<Row> Rows(int tab) {
                             [] { return std::string(lighting::g_atmosphere ? "On" : "Off"); }, nullptr,
                             [](int) {
                                 std::atomic_ref<bool>(lighting::g_atmosphere).store(!lighting::g_atmosphere);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Dynamic lights",
+                            "Explosions, muzzle flashes and fires light the walls and floors around them. Strength "
+                            "per level in resources\\lighting.toml.",
+                            [] { return std::string(lighting::g_lights ? "On" : "Off"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(lighting::g_lights).store(!lighting::g_lights);
                                 g_changed = true;
                             },
                             nullptr});
