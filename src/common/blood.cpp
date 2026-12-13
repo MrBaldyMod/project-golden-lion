@@ -1332,4 +1332,14 @@ void RestoreState(snapshot::Reader& r) {
     g_region_next = 0;
 }
 
+bool WorldPoint(X86Context& ctx, const float a[3], const float b[3], float point[3], float normal[3]) {
+    if (!g_scratch) g_scratch = mem::AllocSystem(0x100, 16);
+    Contact c;
+    if (!g_scratch || !LineTest(ctx, V3{a[0], a[1], a[2]}, V3{b[0], b[1], b[2]}, c)) return false;
+    const float p[3] = {c.point.x, c.point.y, c.point.z}, n[3] = {c.normal.x, c.normal.y, c.normal.z};
+    std::memcpy(point, p, 12);
+    std::memcpy(normal, n, 12);
+    return true;
+}
+
 }  // namespace blood

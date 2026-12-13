@@ -4,10 +4,14 @@
 // the world's depth is read before the first-person weapon, so a pass can rebuild every pixel's world position.
 // Atmosphere (step 2): god rays toward the level's sun and distance fog, tuned per level in resources\lighting.toml.
 // Dynamic lights (step 3): the game's own lights (explosions, muzzle flashes, fires) light the world's pixels too.
+// Lamps: lights of our own at chosen spots, per level (placed with the dev editor), drawn with the dynamic lights.
 // Ambient occlusion (step 3): corners and creases darkened, from the depth (half size, blurred in the composite).
 // The check views (dev build, F4) show the rebuilt positions; the dev editor (F2) tunes a level live.
 #include <cstdint>
 #include <string>
+#include <vector>
+
+struct X86Context;
 
 namespace gpu {
 class Context;
@@ -27,6 +31,15 @@ enum CheckView : int { kOff = 0, kGrid, kNormals, kDepth, kOcclusion, kCheckView
 extern int g_check_view;  // any thread; the render thread reads it once a frame
 const char* CheckViewName(int view);
 
+// a lamp: a light of our own that stays where it was put (world units, z up)
+struct Lamp {
+    float place[3] = {0, 0, 0};
+    uint32_t colour = 0xFFD8A0;  // RRGGBB
+    float radius = 6;            // units it reaches
+    float strength = 1;          // times the colour
+    float flicker = 0;           // 0 steady (electric), 1 a flame's flicker
+};
+
 // a level's atmosphere. World z is up; yaw from +x toward +y, pitch above the horizon.
 struct Params {
     float sun_yaw = 45, sun_pitch = 35;  // degrees: where the sun is
@@ -45,6 +58,7 @@ struct Params {
     float lights_range = 1;              // times each light's own radius
     float ao = 1;                        // ambient occlusion strength, 0 none
     float ao_radius = 1;                 // units around a point that shade it
+    std::vector<Lamp> lamps;             // drawn with the dynamic lights
 };
 
 // the current level as "mission_level" ("1_1", the data\1\1_1 folder), "" when not known; any thread
@@ -60,7 +74,7 @@ bool SaveLevel(const Params& p);
 bool ViewAngles(float& yaw, float& pitch);
 
 // game thread, after each gameplay frame (hooks.cpp, 0xA8230): the game's live lights taken for the next frame drawn
-void GameFrame();
+void GameFrame(X86Context& ctx);
 // game thread: a weapon has just fired (FireBullet, gunfire.cpp's 0x991D6 hook): a muzzle flash light at the next GameFrame
 void Shot(uint32_t weapon);
 
@@ -72,6 +86,16 @@ void Clearing(gpu::Context& c, const gpu::State& s, uint32_t flags);
 void Reset(gpu::Context& c);
 // render thread: a frame with draws was presented
 void FrameDone();
+
+// dev editor: the lamp to show pulsing (index in the live values' lamps), -1 none
+extern int g_lamp_selected;
+// dev editor: asks the game thread for the world point under the crosshair (taken at the next GameFrame)
+void RequestAim();
+// dev editor: that point, lifted a little off the surface toward the eye, once it is known; false until then.
+// hit is false when nothing was met within 100 units (the point is then 3 units ahead).
+bool TakeAim(float place[3], bool& hit);
+// the main camera's place and forward; any thread
+void Eye(float place[3], float forward[3]);
 
 // the last frame's numbers, for the dev overlay
 struct Stats {

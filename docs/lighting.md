@@ -131,6 +131,22 @@ precision: positions came back in steps a few pixels wide, the rebuilt normals s
 a distance) and strong lights drew them as dark vertical lines. The shaders now get the inverse with that 1 - d
 folded in on the CPU in doubles (`Invert`'s rows), so they take d as stored.
 
+## Lamps
+
+The levels have no lights of their own: lamps, lanterns and windows are baked into the lightmaps and vertex colours
+(the only lights the game makes are short ones for blasts, shots and a script command, see above). So lamps are ours:
+per level, `lamps` in `resources\lighting.toml`, each `{ place = [x, y, z], colour = "RRGGBB", radius, strength,
+flicker }` (flicker 0 steady, 1 a flame's). They join the dynamic lights each gameplay frame (the 64 nearest, merged
+within 0.5 m, scaled by the level's `lights`), so they are drawn only with `dynamic_lights` on.
+
+In the dev editor (F2): L puts a lamp where the crosshair meets the world, 25 cm off the surface toward the eye (the
+world line test the blood uses, shoot-through surfaces passed; 3 units ahead when nothing is within 100), with the
+chosen lamp's colour and size; K chooses the lamp nearest the crosshair, Tab the next, Delete removes it; its place,
+colour, radius, strength and flicker follow the level's rows. The chosen lamp pulses while the editor is open.
+
+The baked light under a lamp is lit again, so keep them soft; their gain is on what moves through them (soldiers).
+Like the other lights they shine through walls within their radius.
+
 ## Ambient occlusion
 
 `ssao` in settings.toml (default off; PC Options > Display > Ambient occlusion); per level `ao` (strength) and

@@ -33,6 +33,9 @@ void Killed();
 // after each gameplay frame (0xA8230): a soldier whose kill was counted and whose last hit was to the head gets the
 // blood cloud
 void Frame(X86Context& ctx);
+// game thread: where the line a-b first meets a surface a bullet would stop at (shoot-through surfaces passed), the
+// normal facing a; false when it meets none. Works whether blood is on or off (the lighting editor's lamp placing).
+bool WorldPoint(X86Context& ctx, const float a[3], const float b[3], float point[3], float normal[3]);
 
 // the decal manager's Init (0x453D0) has run: our bins join its bins in the scene
 void DecalsInit(X86Context& ctx);

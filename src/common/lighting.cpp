@@ -52,6 +52,7 @@
 #include "gpu/ext.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
+#include "blood.h"
 #include "frame_rate.h"
 #include "widescreen.h"
 
@@ -65,6 +66,7 @@ bool g_lights = false;
 bool g_ssao = false;
 bool g_editing = false;
 int g_check_view = kOff;
+int g_lamp_selected = -1;
 
 namespace {
 
@@ -488,6 +490,9 @@ const char* kHeader = R"(# Atmosphere per level (docs/lighting.md): god rays and
 #   ao                  ambient occlusion strength: corners, creases and the ground under things darkened, drawn
 #                       while ssao = true in settings.toml (0 none)
 #   ao_radius           units (metres) around each point that shade it
+#   lamps               lights of our own that stay put, drawn with the dynamic lights (scaled by lights too):
+#                       { place = [x, y, z], colour = "RRGGBB", radius = units, strength = 1, flicker = 0 to 1 }
+#                       (flicker 0 steady, 1 a flame's); placed with the editor (L at the crosshair)
 )";
 
 void ReadParams(const toml::table& t, Params& p) {
@@ -514,6 +519,28 @@ void ReadParams(const toml::table& t, Params& p) {
     f("lights_range", p.lights_range);
     f("ao", p.ao);
     f("ao_radius", p.ao_radius);
+    if (const toml::array* a = t["lamps"].as_array()) {
+        p.lamps.clear();
+        for (const toml::node& n : *a) {
+            const toml::table* lt = n.as_table();
+            if (!lt) continue;
+            Lamp l;
+            const toml::array* place = (*lt)["place"].as_array();
+            if (!place || place->size() != 3) continue;
+            bool ok = true;
+            for (size_t i = 0; i < 3; i++) {
+                auto v = (*place)[i].value<double>();
+                ok = ok && v && std::isfinite(*v);
+                if (v) l.place[i] = float(*v);
+            }
+            if (!ok) continue;
+            if (auto x = (*lt)["colour"].value<std::string>()) l.colour = uint32_t(std::strtoul(x->c_str(), nullptr, 16)) & 0xFFFFFF;
+            if (auto x = (*lt)["radius"].value<double>()) l.radius = std::clamp(float(*x), 0.1f, 100.0f);
+            if (auto x = (*lt)["strength"].value<double>()) l.strength = std::clamp(float(*x), 0.0f, 16.0f);
+            if (auto x = (*lt)["flicker"].value<double>()) l.flicker = std::clamp(float(*x), 0.0f, 1.0f);
+            p.lamps.push_back(l);
+        }
+    }
 }
 
 std::string WriteParams(const Params& p) {
@@ -525,7 +552,18 @@ std::string WriteParams(const Params& p) {
                   p.sun_yaw, p.sun_pitch, p.sun_colour, p.rays, p.rays_length, p.rays_decay, p.rays_threshold,
                   p.rays_reach, p.sun_glow, p.sun_size, p.fog, p.fog_start, p.fog_colour, p.lights, p.lights_range, p.ao,
                   p.ao_radius);
-    return b;
+    std::string text = b;
+    if (!p.lamps.empty()) {
+        text += "lamps = [\n";
+        for (const Lamp& l : p.lamps) {
+            std::snprintf(b, sizeof(b),
+                          "  { place = [%.2f, %.2f, %.2f], colour = \"%06X\", radius = %.3g, strength = %.3g, flicker = %.3g },\n",
+                          l.place[0], l.place[1], l.place[2], l.colour, l.radius, l.strength, l.flicker);
+            text += b;
+        }
+        text += "]\n";
+    }
+    return text;
 }
 
 // g_mutex held
@@ -1246,7 +1284,71 @@ void OwnLights(std::vector<GameLight>& out) {
 }
 }  // namespace
 
-void GameFrame() {
+namespace {
+std::atomic<bool> g_aim_wanted{false};
+std::mutex g_aim_mutex;
+bool g_aim_ready = false, g_aim_hit = false;
+float g_aim[3];
+constexpr float kAimReach = 100, kAimMiss = 3, kAimLift = 0.25f;
+
+void Aim(X86Context& ctx) {
+    float eye[3], fwd[3], end[3], point[3], normal[3];
+    Eye(eye, fwd);
+    for (int i = 0; i < 3; i++) end[i] = eye[i] + fwd[i] * kAimReach;
+    bool hit = blood::WorldPoint(ctx, eye, end, point, normal);
+    std::lock_guard lock(g_aim_mutex);
+    for (int i = 0; i < 3; i++) g_aim[i] = hit ? point[i] + normal[i] * kAimLift : eye[i] + fwd[i] * kAimMiss;
+    g_aim_hit = hit;
+    g_aim_ready = true;
+}
+
+// the level's lamps, flickering where they flicker; the editor's chosen one pulses
+void Lamps(std::vector<GameLight>& out) {
+    Params p = LevelParams();
+    bool editing = std::atomic_ref<bool>(g_editing).load(std::memory_order_relaxed);
+    int selected = editing ? std::atomic_ref<int>(g_lamp_selected).load(std::memory_order_relaxed) : -1;
+    for (size_t i = 0; i < p.lamps.size(); i++) {
+        const Lamp& l = p.lamps[i];
+        GameLight g;
+        std::memcpy(g.place, l.place, 12);
+        g.radius = l.radius;
+        float seed = l.place[0] * 0.37f + l.place[1] * 0.71f;
+        float k = l.strength * (1.0f - l.flicker * (0.2f - 0.12f * std::sin(g_clock * 11.0f + seed) -
+                                                    0.08f * std::sin(g_clock * 23.0f + seed * 2.3f)));
+        if (int(i) == selected) k *= 0.55f + 0.45f * std::sin(g_clock * 9.0f);
+        Rgb(l.colour, g.colour);
+        for (float& c : g.colour) c *= std::max(k, 0.0f);
+        out.push_back(g);
+    }
+}
+}  // namespace
+
+void RequestAim() {
+    {
+        std::lock_guard lock(g_aim_mutex);
+        g_aim_ready = false;
+    }
+    g_aim_wanted.store(true);
+}
+
+bool TakeAim(float place[3], bool& hit) {
+    std::lock_guard lock(g_aim_mutex);
+    if (!g_aim_ready) return false;
+    g_aim_ready = false;
+    std::memcpy(place, g_aim, 12);
+    hit = g_aim_hit;
+    return true;
+}
+
+void Eye(float place[3], float forward[3]) {
+    for (int i = 0; i < 3; i++) {
+        place[i] = kernel::g_base ? F(kCameraWorld + 0x30 + i * 4) : 0.0f;
+        forward[i] = kernel::g_base ? F(kCameraWorld + 0x10 + i * 4) : 0.0f;
+    }
+}
+
+void GameFrame(X86Context& ctx) {
+    if (g_aim_wanted.exchange(false) && kernel::g_base) Aim(ctx);
     bool want = std::atomic_ref<bool>(g_lights).load(std::memory_order_relaxed) ||
                 std::atomic_ref<bool>(g_editing).load(std::memory_order_relaxed);
     std::vector<GameLight> lights;
@@ -1284,6 +1386,7 @@ void GameFrame() {
             }
         }
         OwnLights(lights);
+        Lamps(lights);
     } else {
         g_own.clear();
         g_shots.clear();

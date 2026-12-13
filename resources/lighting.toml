@@ -20,6 +20,9 @@
 #   ao                  ambient occlusion strength: corners, creases and the ground under things darkened, drawn
 #                       while ssao = true in settings.toml (0 none)
 #   ao_radius           units (metres) around each point that shade it
+#   lamps               lights of our own that stay put, drawn with the dynamic lights (scaled by lights too):
+#                       { place = [x, y, z], colour = "RRGGBB", radius = units, strength = 1, flicker = 0 to 1 }
+#                       (flicker 0 steady, 1 a flame's); placed with the editor (L at the crosshair)
 
 [default]
 sun_yaw = 45.0
@@ -77,6 +80,52 @@ lights = 1
 lights_range = 0.8
 ao = 1
 ao_radius = 1
+lamps = [
+  { place = [-4.79, 17.37, 2.16], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.77, 19.07, 2.16], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.77, 21.49, 2.44], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.78, 15.63, 2.16], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.89, 2.84, 2.16], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.88, 1.06, 2.16], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-5.01, -1.62, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.93, -2.96, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.95, -5.91, 2.16], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-5.29, -9.03, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-5.38, -9.85, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-5.36, -12.43, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.39, -23.98, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.83, -25.27, 2.16], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.69, -27.79, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.70, -29.51, 2.44], colour = "821414", radius = 3.5, strength = 1, flicker = 0 },
+  { place = [-4.69, -18.33, 2.16], colour = "821414", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.76, -16.46, 2.19], colour = "821414", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.91, -13.23, 2.44], colour = "821414", radius = 5, strength = 1, flicker = 0 },
+  { place = [-3.48, -19.55, 2.52], colour = "821414", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.75, -28.53, 6.56], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.77, -25.82, 6.84], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.77, -23.49, 6.84], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.77, -23.29, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.80, -19.70, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.82, -17.92, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.80, -16.11, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-5.15, -13.19, 6.84], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.80, -10.52, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.86, -8.06, 6.84], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.88, -5.83, 6.84], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-6.78, -9.17, 5.67], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-6.05, -3.90, 6.85], colour = "821414", radius = 5, strength = 1, flicker = 0 },
+  { place = [-5.99, -11.88, 6.80], colour = "821414", radius = 5, strength = 1, flicker = 0 },
+  { place = [-6.28, -0.22, 6.78], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-3.58, 3.71, 6.34], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.50, 0.45, 6.84], colour = "821414", radius = 3.5, strength = 1, flicker = 0 },
+  { place = [-4.75, 9.13, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.76, 7.35, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.77, 12.75, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.57, 15.56, 6.84], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.72, 18.17, 6.56], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.71, 19.97, 6.56], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.59, 22.53, 6.84], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+]
 
 [level."1_3"]
 sun_yaw = -25.0
