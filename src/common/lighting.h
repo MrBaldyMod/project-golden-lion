@@ -4,6 +4,7 @@
 // the world's depth is read before the first-person weapon, so a pass can rebuild every pixel's world position.
 // Atmosphere (step 2): god rays toward the level's sun and distance fog, tuned per level in resources\lighting.toml.
 // Dynamic lights (step 3): the game's own lights (explosions, muzzle flashes, fires) light the world's pixels too.
+// Ambient occlusion (step 3): corners and creases darkened, from the depth (half size, blurred in the composite).
 // The check views (dev build, F4) show the rebuilt positions; the dev editor (F2) tunes a level live.
 #include <cstdint>
 #include <string>
@@ -18,10 +19,11 @@ namespace lighting {
 
 extern bool g_atmosphere;  // atmosphere in settings.toml: god rays and fog where the level has them (default off)
 extern bool g_lights;      // dynamic_lights in settings.toml: the game's lights light the world (default off)
+extern bool g_ssao;        // ssao in settings.toml: ambient occlusion on the world (default off)
 extern bool g_editing;     // the dev editor is open: atmosphere and lights drawn whatever the settings
 
 // the check view: 0 off, else one of these drawn over the world before the weapon
-enum CheckView : int { kOff = 0, kGrid, kNormals, kDepth, kCheckViews };
+enum CheckView : int { kOff = 0, kGrid, kNormals, kDepth, kOcclusion, kCheckViews };
 extern int g_check_view;  // any thread; the render thread reads it once a frame
 const char* CheckViewName(int view);
 
@@ -41,6 +43,8 @@ struct Params {
     uint32_t fog_colour = 0x8C96A0;      // RRGGBB
     float lights = 1;                    // dynamic light strength, 0 none
     float lights_range = 1;              // times each light's own radius
+    float ao = 1;                        // ambient occlusion strength, 0 none
+    float ao_radius = 1;                 // units around a point that shade it
 };
 
 // the current level as "mission_level" ("1_1", the data\1\1_1 folder), "" when not known; any thread

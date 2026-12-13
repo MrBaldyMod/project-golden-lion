@@ -62,6 +62,7 @@ namespace lighting {
 
 bool g_atmosphere = false;
 bool g_lights = false;
+bool g_ssao = false;
 bool g_editing = false;
 int g_check_view = kOff;
 
@@ -83,6 +84,7 @@ constexpr uint32_t kLightLists[2] = {0x19A22C, 0x19A240};
 constexpr uint32_t kLightNext = 0xA0, kLightPlace = 0x60, kLightColour = 0x70, kLightRadius = 0x84;
 constexpr uint32_t kLightTemplate = 0x90;
 constexpr int kMaxLights = 64;  // drawn a frame, the nearest the eye first (the pass takes up to 1024 floats)
+constexpr float kAoMostAcross = 0.08f;  // the occlusion's radius on screen at most, of the frame's height (up close)
 constexpr float kMergeDistance = 0.5f;  // lights closer than this are drawn as one (the windmill's flame bursts)
 constexpr float kLightLift = 0.08f;  // added to the pixel's colour before the light multiplies it
 // our own lights: muzzle flashes (each shot, 0x99596) and explosions (new particle systems by record id)
@@ -183,8 +185,11 @@ float3 Normal(float4 m[4], int2 px, float3 c, float2 size) {
     float3 dy = !(dot(u, u) >= dot(d, d)) ? u : d;
     float3 n = cross(dx, dy);
     float len2 = dot(n, n);
-    // no surface to be had (a sliver against the sky): facing the eye
-    n = len2 > 1e-12 && len2 < 1e30 ? n * rsqrt(len2) : normalize(Eye(m) - c);
+    // no surface to be had (a sliver against the sky, steps along one line): facing the eye. Measured against the
+    // steps' own lengths: near the eye at a high resolution neighbours are under a millimetre apart, and a fixed
+    // floor on len2 turned every normal there to the eye (a floor up close shaded itself by its occlusion)
+    float steps = dot(dx, dx) * dot(dy, dy);
+    n = steps > 0 && len2 > steps * 1e-6 && len2 < 1e30 ? n * rsqrt(len2) : normalize(Eye(m) - c);
     return dot(n, Eye(m) - c) < 0 ? -n : n;
 }
 )";
@@ -222,10 +227,12 @@ float4 check(O i) : SV_Target {
 }
 )";
 
-// god rays, half size: sun.xy its place (0..1 of the frame), sun.z the strength faded by where it is, sun.w the
-// frame's width over height; ray: length, decay, threshold, glow; size: the frame's size, the sun's radius
+// the half-size pass: god rays in rgb, ambient occlusion in a. sun.xy the sun's place (0..1 of the frame), sun.z the
+// rays' strength faded by where it is, sun.w the frame's width over height; ray: length, decay, threshold, glow;
+// size: the frame's size, the sun's radius, rays on; inv: the inverse view x projection (taking the stored depth);
+// vp0, vp3: the view x projection's x and w rows; ao: strength, radius (units), most pixels across, on
 const char* kRaysBody = R"(
-cbuffer P : register(b1) { float4 sun; float4 ray; float4 size; };
+cbuffer P : register(b1) { float4 sun; float4 ray; float4 size; float4 inv[4]; float4 vp0; float4 vp3; float4 ao; };
 static const int kSteps = 48;
 float3 Shine(float2 uv) {
     int2 px = int2(uv * size.xy);
@@ -238,10 +245,47 @@ float3 Shine(float2 uv) {
     float g = ray.w * pow(saturate(1 - length(dv) / max(size.z, 1e-3)), 2);
     return c * s + g;
 }
+static const int kAoSamples = 12;
+// the samples' turn and spacing per half-size pixel, from a 4 x 4 ordered pattern: the composite's blur covers
+// exactly 4 x 4 texels, so every blurred pixel sees all 16 turns once and the pattern cancels (a hash per pixel left
+// grain that swam as the view moved)
+static const float kAoTurn[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+// how open the pixel's surface is to the sky, 1 open: points of the world around it, within ao.y units, that stand
+// above its surface shade it, nearer and more overhead more (scalable ambient obscurance)
+float Ambient(int2 px, int2 hp) {
+    float j = (kAoTurn[(hp.y & 3) * 4 + (hp.x & 3)] + 0.5) / 16;
+    float jr = frac(j * 4 + 0.375);  // the spacing: four steps, crossed with the turn
+    if (Depth(px, size.xy) <= 0) return 1;
+    float3 c = World(inv, px, size.xy);
+    float3 n = Normal(inv, px, c, size.xy);
+    float w = dot(vp3, float4(c, 1));
+    if (!(w > 1e-4)) return 1;
+    // the radius on screen, in pixels; up close it would cover much of the frame, so it is held to ao.z and the
+    // radius in the world shrinks with it (else everything near the eye, a door jamb or the floor when crouched,
+    // shaded at full weight inside the few pixels sampled: dark patches that moved with the view)
+    float across = ao.y * length(vp0.xyz) / w * size.x * 0.5;
+    float r = ao.y * min(1, ao.z / max(across, 1e-3));
+    across = min(across, ao.z);
+    if (across < 2) return 1;
+    float sum = 0;
+    for (int k = 0; k < kAoSamples; k++) {
+        float a = (j + k * 0.618034) * 6.2831853;  // a spiral turned by the pixel's place in the pattern
+        float t = (k + jr) / kAoSamples;
+        int2 q = px + int2(float2(cos(a), sin(a)) * sqrt(t) * across);
+        if (Depth(q, size.xy) <= 0) continue;
+        float3 v = World(inv, q, size.xy) - c;
+        float v2 = dot(v, v);
+        if (!(v2 > 1e-8 && v2 < r * r)) continue;
+        sum += max(dot(v, n) * rsqrt(v2) - 0.1, 0) * (1 - v2 / (r * r));
+    }
+    return saturate(1 - ao.x * 2 * sum / kAoSamples);
+}
 float4 rays(O i) : SV_Target {
-    float2 step = (sun.xy - i.uv) * ray.x / kSteps;
     // each pixel starts a little along its first step (a hash of the pixel), so the steps don't show as bands
     float j = frac(52.9829189 * frac(dot(i.p.xy, float2(0.06711056, 0.00583715))));
+    float occ = ao.w > 0 ? Ambient(int2(i.p.xy) * 2, int2(i.p.xy)) : 1;
+    if (!(size.w > 0)) return float4(0, 0, 0, occ);
+    float2 step = (sun.xy - i.uv) * ray.x / kSteps;
     float2 uv = i.uv + step * j;
     float3 acc = 0;
     float w = 1, total = 0;
@@ -253,12 +297,14 @@ float4 rays(O i) : SV_Target {
         w *= ray.y;
         uv += step;
     }
-    return float4(total > 0 ? acc / total * sun.z : 0, 1);
+    return float4(total > 0 ? acc / total * sun.z : 0, occ);
 }
 )";
 
 // the frame with the lights, the fog and the rays: t2 the rays (half size, filtered); sunc the rays' colour times
-// strength; fogc the fog's colour and its density a unit; fogp: start, rays on; lp: light count, strength, lift;
+// strength; fogc the fog's colour and its density a unit; fogp: start, rays on, ambient occlusion on (in t2's a),
+// the occlusion alone shown (check view);
+// lp: light count, strength, lift;
 // lt: each light's place and radius, then its colour; opt.yz the frame's size
 const char* kCompositeBody = R"(
 cbuffer P : register(b1) { float4 inv[4]; float4 opt; float4 sunc; float4 fogc; float4 fogp; float4 lp; float4 lt[128]; };
@@ -282,13 +328,34 @@ float3 Lit(int2 px, float3 w, int2 axis) {
     }
     return sum;
 }
+// the half-size occlusion around the pixel, averaged over the 4 x 4 texels centred on it (the samples' pattern
+// repeats every 4, so it cancels), each only where its depth is the pixel's own (within 3%): no darkening across an
+// object's edge
+float Occlusion(int2 px, float d) {
+    int2 half_size = max(int2(opt.yz) >> 1, int2(1, 1));
+    int2 start = (px >> 1) - 2 + (px & 1);  // an even pixel's texels -2..1, an odd one's -1..2
+    float sum = 0, wsum = 0;
+    [unroll] for (int y = 0; y < 4; y++) {
+        [unroll] for (int x = 0; x < 4; x++) {
+            int2 t = clamp(start + int2(x, y), int2(0, 0), half_size - 1);
+            float td = Depth(t * 2, opt.yz);
+            float wt = abs(td - d) <= d * 0.03 ? 1 : 0;
+            sum += raytex.Load(int3(t, 0)).a * wt;
+            wsum += wt;
+        }
+    }
+    return wsum > 0 ? sum / wsum : 1;
+}
 float4 composite(O i) : SV_Target {
     int2 px = int2(i.p.xy);
     float4 col = scene.Load(int3(px, 0));
     int2 axis;
     float d = Filled(px, opt.yz, axis);
+    if (fogp.w > 0 && !(d > 0)) return float4(1, 1, 1, 1);
     if (d > 0) {
         float3 w = WorldAt(inv, px, d, opt.yz);
+        if (fogp.w > 0) return float4(Occlusion(px, d).xxx, 1);  // the occlusion check view
+        if (fogp.z > 0) col.rgb *= Occlusion(px, d);  // the baked light, before the lights add theirs
         if (lp.x > 0) {
             float3 light = Lit(px, w, axis);
             // the surface's colour, half from its neighbourhood: a dark seam or gap in a texture isn't made to stand
@@ -418,6 +485,9 @@ const char* kHeader = R"(# Atmosphere per level (docs/lighting.md): god rays and
 #   lights              strength of the game's own lights (explosions, muzzle flashes, fires) on the world, drawn
 #                       while dynamic_lights = true in settings.toml (0 none)
 #   lights_range        times each light's own radius
+#   ao                  ambient occlusion strength: corners, creases and the ground under things darkened, drawn
+#                       while ssao = true in settings.toml (0 none)
+#   ao_radius           units (metres) around each point that shade it
 )";
 
 void ReadParams(const toml::table& t, Params& p) {
@@ -442,6 +512,8 @@ void ReadParams(const toml::table& t, Params& p) {
     colour("fog_colour", p.fog_colour);
     f("lights", p.lights);
     f("lights_range", p.lights_range);
+    f("ao", p.ao);
+    f("ao_radius", p.ao_radius);
 }
 
 std::string WriteParams(const Params& p) {
@@ -449,9 +521,10 @@ std::string WriteParams(const Params& p) {
     std::snprintf(b, sizeof(b),
                   "sun_yaw = %.1f\nsun_pitch = %.1f\nsun_colour = \"%06X\"\nrays = %.3g\nrays_length = %.3g\n"
                   "rays_decay = %.4g\nrays_threshold = %.3g\nrays_reach = %.0f\nsun_glow = %.3g\nsun_size = %.3g\nfog = %.3g\n"
-                  "fog_start = %.3g\nfog_colour = \"%06X\"\nlights = %.3g\nlights_range = %.3g\n",
+                  "fog_start = %.3g\nfog_colour = \"%06X\"\nlights = %.3g\nlights_range = %.3g\nao = %.3g\nao_radius = %.3g\n",
                   p.sun_yaw, p.sun_pitch, p.sun_colour, p.rays, p.rays_length, p.rays_decay, p.rays_threshold,
-                  p.rays_reach, p.sun_glow, p.sun_size, p.fog, p.fog_start, p.fog_colour, p.lights, p.lights_range);
+                  p.rays_reach, p.sun_glow, p.sun_size, p.fog, p.fog_start, p.fog_colour, p.lights, p.lights_range, p.ao,
+                  p.ao_radius);
     return b;
 }
 
@@ -621,6 +694,7 @@ void Count(const gpu::State& s) {
     }
 }
 
+
 const Frame::Candidate* Chosen() {
     const Frame::Candidate* best = nullptr;
     for (int i = 0; i < g_frame.cands; i++)
@@ -694,20 +768,28 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const 
     DXGI_FORMAT dfmt = DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
     float sun_uv[2] = {0.5f, 0.5f}, fade = 0;
     bool rays = p.rays > 0 && SunOnScreen(vp, p, sun_uv, fade);
-    if (rays && EnsureRays(c, std::max(1u, rt.w / 2), std::max(1u, rt.h / 2))) {
+    bool ao = p.ao > 0 && p.ao_radius > 0;
+    if ((rays || ao) && EnsureRays(c, std::max(1u, rt.w / 2), std::max(1u, rt.h / 2))) {
         c.Transition(g_rays.res.Get(), g_rays.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        float k[12] = {sun_uv[0], sun_uv[1], fade, float(rt.w) / float(rt.h),
+        float k[40] = {sun_uv[0], sun_uv[1], fade, float(rt.w) / float(rt.h),
                        std::clamp(p.rays_length, 0.05f, 1.0f), std::clamp(p.rays_decay, 0.5f, 1.0f),
                        std::clamp(p.rays_threshold, 0.0f, 0.99f), std::max(p.sun_glow, 0.0f),
-                       float(rt.w), float(rt.h), std::max(p.sun_size, 0.001f), 0};
+                       float(rt.w), float(rt.h), std::max(p.sun_size, 0.001f), rays ? 1.0f : 0.0f};
+        std::memcpy(k + 12, rows, 16 * sizeof(float));
+        std::memcpy(k + 28, vp, 4 * sizeof(float));
+        std::memcpy(k + 32, vp + 12, 4 * sizeof(float));
+        k[36] = std::clamp(p.ao, 0.0f, 4.0f);
+        k[37] = std::clamp(p.ao_radius, 0.05f, 8.0f);
+        k[38] = float(rt.h) * kAoMostAcross;
+        k[39] = ao ? 1.0f : 0.0f;
         ID3D12Resource* src[3] = {f.ds->res.Get(), scene, nullptr};
         DXGI_FORMAT fmt[3] = {dfmt, rt.fmt, DXGI_FORMAT_UNKNOWN};
         c.Pass(kRaysHlsl.c_str(), "rays", kRaysFormat, g_rays.heap->GetCPUDescriptorHandleForHeapStart(), g_rays.w,
-               g_rays.h, src, fmt, k, -1.0f, 12);
+               g_rays.h, src, fmt, k, -1.0f, 40);
         c.Transition(g_rays.res.Get(), g_rays.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         g_passes++;
     } else {
-        rays = false;
+        rays = ao = false;
     }
     // the lights nearest the eye, at most kMaxLights
     float eye[3] = {0, 0, 0};
@@ -753,7 +835,7 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const 
         if (nearest.size() > size_t(kMaxLights)) nearest.resize(kMaxLights);
     }
     g_lights_drawn = uint32_t(nearest.size());
-    if (!rays && !(p.fog > 0) && nearest.empty()) return;
+    if (!rays && !ao && !(p.fog > 0) && nearest.empty()) return;
     float k[36 + kMaxLights * 8] = {};
     std::memcpy(k, rows, 16 * sizeof(float));
     k[17] = float(rt.w);
@@ -764,6 +846,8 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const 
     k[27] = std::max(p.fog, 0.0f) / 100.0f;
     k[28] = p.fog_start;
     k[29] = rays ? 1.0f : 0.0f;
+    k[30] = ao ? 1.0f : 0.0f;
+    k[31] = ao && f.view == kOcclusion ? 1.0f : 0.0f;
     k[32] = float(nearest.size());
     k[33] = std::max(p.lights, 0.0f);
     k[34] = kLightLift;
@@ -775,7 +859,7 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const 
         std::memcpy(o + 4, l.colour, 12);
     }
     c.Transition(rt.res.Get(), rt.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    ID3D12Resource* src[3] = {f.ds->res.Get(), scene, rays ? g_rays.res.Get() : nullptr};
+    ID3D12Resource* src[3] = {f.ds->res.Get(), scene, rays || ao ? g_rays.res.Get() : nullptr};
     DXGI_FORMAT fmt[3] = {dfmt, rt.fmt, kRaysFormat};
     c.Pass(kCompositeHlsl.c_str(), "composite", rt.fmt, c.View(rt), rt.w, rt.h, src, fmt, k, -1.0f,
            uint32_t(36 + nearest.size() * 8));
@@ -806,7 +890,7 @@ void Run(gpu::Context& c) {
     ID3D12Resource* scene = c.Feedback(*f.rt);
     if (!scene) return;
     c.Transition(f.ds->res.Get(), f.ds->state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    if (f.view != kOff) {
+    if (f.view != kOff && f.view != kOcclusion) {
         float p[20] = {};
         std::memcpy(p, rows, sizeof(rows));
         p[16] = float(f.view);
@@ -833,6 +917,7 @@ const char* CheckViewName(int view) {
         case kGrid: return "world grid";
         case kNormals: return "normals";
         case kDepth: return "distance";
+        case kOcclusion: return "occlusion";
         default: return "off";
     }
 }
@@ -927,20 +1012,30 @@ void FrameDone() {
     bool editing = std::atomic_ref<bool>(g_editing).load(std::memory_order_relaxed);
     bool atmosphere = std::atomic_ref<bool>(g_atmosphere).load(std::memory_order_relaxed) || editing;
     bool lights = std::atomic_ref<bool>(g_lights).load(std::memory_order_relaxed) || editing;
+    bool ssao = std::atomic_ref<bool>(g_ssao).load(std::memory_order_relaxed) || editing;
     f = Frame{};
     f.view = view;
     g_draw_lights.clear();
-    if ((atmosphere || lights) && view == kOff) {
+    if ((atmosphere || lights || ssao) && view == kOff) {
         CheckFile();
         Params p = LevelParams();
         if (!atmosphere) p.rays = p.fog = 0;
+        if (!ssao) p.ao = 0;
         if (lights) {
             std::lock_guard lock(g_lights_mutex);
             g_draw_lights = g_game_lights;
         }
         f.params = p;
         f.lights = lights && p.lights > 0 && !g_draw_lights.empty();
-        f.atmosphere = p.rays > 0 || p.fog > 0 || f.lights;
+        f.atmosphere = p.rays > 0 || p.fog > 0 || f.lights || (p.ao > 0 && p.ao_radius > 0);
+    } else if (view == kOcclusion) {
+        // the level's occlusion alone, whatever the settings (strength 1 when it has none)
+        CheckFile();
+        Params p = LevelParams();
+        p.rays = p.fog = p.lights = 0;
+        if (!(p.ao > 0)) p.ao = 1;
+        f.params = p;
+        f.atmosphere = true;
     }
     f.in_play = (view != kOff || f.atmosphere) && widescreen::InPlay();
 }

@@ -130,3 +130,30 @@ in the shader and then the inverse's rows (whose near-plane terms are large and 
 precision: positions came back in steps a few pixels wide, the rebuilt normals striped (every ~7 pixels on a wall at
 a distance) and strong lights drew them as dark vertical lines. The shaders now get the inverse with that 1 - d
 folded in on the CPU in doubles (`Invert`'s rows), so they take d as stored.
+
+## Ambient occlusion
+
+`ssao` in settings.toml (default off; PC Options > Display > Ambient occlusion); per level `ao` (strength) and
+`ao_radius` (units) in lighting.toml and the F2 editor. It shares the rays' half-size pass (the pass takes three
+textures and the composite already reads depth, frame and rays): rays in rgb, occlusion in alpha. Each half-size
+pixel takes 12 points of the world on a spiral within `ao_radius` of it on screen (at most 8% of the frame's height
+across); a point above the surface (along the rebuilt normal) shades it, more when nearer and more overhead
+(scalable ambient obscurance). The spiral's turn and spacing come from a 4 x 4 ordered pattern over the half-size
+pixels, and the composite averages exactly 4 x 4 half-size texels around each pixel, so every result sees all 16
+turns once and the pattern cancels (a hash per pixel with a 3 x 3 blur left a fine grain that swam as the view
+moved). Each texel counts only where its depth is within 3% of the pixel's, so there are no dark halos past an
+object's edge. The occlusion
+darkens the frame's colour (the baked light) before the dynamic lights add theirs; the first-person weapon is drawn
+after the pass and is not shaded.
+
+Up close the radius would cover much of the frame; it is held to 8% of the frame's height on screen and the radius
+in the world shrinks in step. Holding only the screen radius left the full world radius inside a few pixels: near
+the eye (a door jamb walked past, the floor when crouched) everything shaded at full weight, dark patches that
+moved with the view. The dev build's F4 "occlusion" view shows the blurred occlusion alone (white open, black shut).
+
+Normals near the eye: a normal is the cross product of the steps to the neighbouring pixels, and one too short to
+use faces the eye instead. That test was a fixed floor (squared length 1e-12); at 2560x1440 neighbours within about
+1.5 m of the eye are under a millimetre apart, so every normal there failed it. Facing the eye, a floor up close
+shaded itself by about 30%, cut off sharply at that distance (the "square" under a crouched player, door jambs).
+The test is now relative to the steps' own lengths (the sine of their angle above 0.001). This also fixed the
+dynamic lights' facing up close.

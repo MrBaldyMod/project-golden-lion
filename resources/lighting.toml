@@ -17,6 +17,9 @@
 #   lights              strength of the game's own lights (explosions, muzzle flashes, fires) on the world, drawn
 #                       while dynamic_lights = true in settings.toml (0 none)
 #   lights_range        times each light's own radius
+#   ao                  ambient occlusion strength: corners, creases and the ground under things darkened, drawn
+#                       while ssao = true in settings.toml (0 none)
+#   ao_radius           units (metres) around each point that shade it
 
 [default]
 sun_yaw = 45.0
@@ -34,6 +37,27 @@ fog_start = 10
 fog_colour = "8C96A0"
 lights = 1
 lights_range = 1
+ao = 1
+ao_radius = 1
+
+[level."1_1"]
+sun_yaw = 45.0
+sun_pitch = 35.0
+sun_colour = "FFE2B0"
+rays = 0
+rays_length = 0.85
+rays_decay = 0.96
+rays_threshold = 0.55
+rays_reach = 120
+sun_glow = 0
+sun_size = 0.08
+fog = 0
+fog_start = 10
+fog_colour = "8C96A0"
+lights = 1
+lights_range = 1
+ao = 1
+ao_radius = 1
 
 [level."1_2"]
 sun_yaw = 45.0
@@ -51,6 +75,8 @@ fog_start = 10
 fog_colour = "8C96A0"
 lights = 1
 lights_range = 0.8
+ao = 1
+ao_radius = 1
 
 [level."1_3"]
 sun_yaw = -25.0
@@ -68,6 +94,8 @@ fog_start = 5
 fog_colour = "46372D"
 lights = 1
 lights_range = 1
+ao = 1
+ao_radius = 1
 
 [level."2_1"]
 sun_yaw = 39.0
@@ -85,6 +113,8 @@ fog_start = 10
 fog_colour = "8C96A0"
 lights = 1
 lights_range = 1
+ao = 1
+ao_radius = 1
 
 [level."6_2"]
 sun_yaw = 45.0
@@ -102,3 +132,5 @@ fog_start = 10
 fog_colour = "8C96A0"
 lights = 1
 lights_range = 1
+ao = 1
+ao_radius = 1

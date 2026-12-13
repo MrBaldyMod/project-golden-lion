@@ -73,6 +73,7 @@ const app::GameInfo app::kGame = {
                 {"max_corpses", nullptr, &corpses::g_max},
                 {"atmosphere", &lighting::g_atmosphere, nullptr},
                 {"dynamic_lights", &lighting::g_lights, nullptr},
+                {"ssao", &lighting::g_ssao, nullptr},
                 {"skip_intros", &movies::g_skip_intros, nullptr},
                 {"gunfire_tails", &gunfire::g_tails, nullptr},
                 {"auto_load", &autoload::g_enabled, nullptr}},

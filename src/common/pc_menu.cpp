@@ -316,6 +316,7 @@ void SaveAll() {
         {"", "corpses", corpses::g_enabled ? "true" : "false"},
         {"", "atmosphere", lighting::g_atmosphere ? "true" : "false"},
         {"", "dynamic_lights", lighting::g_lights ? "true" : "false"},
+        {"", "ssao", lighting::g_ssao ? "true" : "false"},
         {"", "audio_output", std::to_string(s.audio_output)},
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
@@ -601,6 +602,15 @@ std::vector<Row> Rows(int tab) {
                             [] { return std::string(lighting::g_lights ? "On" : "Off"); }, nullptr,
                             [](int) {
                                 std::atomic_ref<bool>(lighting::g_lights).store(!lighting::g_lights);
+                                g_changed = true;
+                            },
+                            nullptr});
+            rows.push_back({"Ambient occlusion",
+                            "Shade in corners, creases and on the ground under things, from the depth of the scene "
+                            "(SSAO). Strength per level in resources\\lighting.toml.",
+                            [] { return std::string(lighting::g_ssao ? "On" : "Off"); }, nullptr,
+                            [](int) {
+                                std::atomic_ref<bool>(lighting::g_ssao).store(!lighting::g_ssao);
                                 g_changed = true;
                             },
                             nullptr});
