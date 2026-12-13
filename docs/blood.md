@@ -33,7 +33,7 @@ The code is in `src/common/decals.cpp` (the game's decals), `src/common/blood.cp
 **Port changes (confirmed).** The `0x45260` override draws each bin as one quad list (at most 13 draws a frame);
 uncapped with 512+ decals a frame took 1.68 ms against 2.17 ms for the original loop. `MOHF_DECALS_UNBATCHED=1` runs
 the game's loop. The `0x45340` and `0x44DF0` overrides make the limit the `max_decals` setting (128-16384, default
-512; PC Options > Display offers 512-4096), in the system region. The manager's Reset (`0x44DB0`, each level start)
+512; PC Options > Graphics offers 512-4096), in the system region. The manager's Reset (`0x44DB0`, each level start)
 empties every bin and zeroes the count, so a changed limit takes effect there: the array is made anew (confirmed).
 
 ## Render order
@@ -181,7 +181,7 @@ in turn so a shortfall leaves both kinds some.
 (its `+0x28` bit 0 is cleared first), or rebuilding frees it. The bins are linked as children of the decal manager's
 bin and drawn by the same `0x45260` override. The splats are a ring of decal pieces in the system region. A splat is
 one or more pieces in a row (at most 32). Exactly `blood_splats` splats are kept (16-512, default 128; PC Options >
-Display offers 128, 256 and 512), the oldest going whole; the ring has room for that many of the largest (32
+Graphics offers 128, 256 and 512), the oldest going whole; the ring has room for that many of the largest (32
 pieces of 0x68 bytes each: 416 KB for 128, 1.7 MB for 512). It is sized when blood is first on and again at a level
 start if the setting changed (confirmed).
 
@@ -226,7 +226,7 @@ wall just in front of a real wall doesn't fail the check (confirmed).
 **Surfaces (confirmed in Eye of the Storm).** Splats go on any surface except shoot-through and water, whether or
 not the game would put a bullet hole there. No splats appeared on water or on the invisible railings.
 
-**Settings (confirmed).** `blood` (on/off, PC Options > Display > Blood): off, the hit hooks return at once, nothing
+**Settings (confirmed).** `blood` (on/off, PC Options > Graphics > Blood): off, the hit hooks return at once, nothing
 is loaded, our bins aren't drawn (`blood::Hidden`) and their splats are cleared. Splats are drawn unlit, with a
 white vertex colour: their look is the PNG's alone.
 

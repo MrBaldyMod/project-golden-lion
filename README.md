@@ -44,15 +44,15 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
 - **No TV borders** - The menus and HUD fill the whole screen; the console's title-safe border is optional.
 - **FOV options** - Set the field of view in play from 60 to 120 degrees (70 is the default). Aiming and scopes zoom in from it. Cutscenes and mounted guns can keep the game's own 70 (or mounted guns only).
 - **High frame rates** - Play at 30, 60, 90, 120, 144, 165, 240 FPS, or Unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Main menu stays at 60.
-- **Render resolution** - Render the 3D picture at 50% to 200% of your screen's height in PC Options > Display: above 100% it is drawn larger and shrunk to fit (smoother edges, more GPU work), below it is cheaper. Applies at once.
-- **Gamma** - Brighten dark levels in PC Options > Display (0.50 to 2.00, 1.00 is the original picture). Unlike plain brightness it lifts the dark and middle tones while black stays black and white stays white.
-- **FPS counter** - Shows frame rate and frame time in the top left or top right corner. Turn it on in PC Options > Display.
+- **Render resolution** - Render the 3D picture at 50% to 200% of your screen's height in PC Options > Graphics: above 100% it is drawn larger and shrunk to fit (smoother edges, more GPU work), below it is cheaper. Applies at once.
+- **Gamma** - Brighten dark levels in PC Options > Graphics (0.50 to 2.00, 1.00 is the original picture). Unlike plain brightness it lifts the dark and middle tones while black stays black and white stays white.
+- **FPS counter** - Shows frame rate and frame time in the top left or top right corner. Turn it on in PC Options > General.
 
 ### Graphics
 - **More bullet holes** - Keep up to 4096 bullet holes (up to 16384 if input in `settings.toml`) before the oldest disappear (512 is the game's default), with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.
-- **Blood** - Soldiers hit by bullets leave blood on the wall behind them and on the ground nearby. Splats are cut to the edges of the surface they land on. Fatal headshots give a cloud of blood. Off by default, to keep the original look. Turn it on in PC Options > Display; `settings.toml` contains its parameters, `blood_cloud.toml` controls the cloud's look. Splat textures are PNGs in `resources\blood\`.
+- **Blood** - Soldiers hit by bullets leave blood on the wall behind them and on the ground nearby. Splats are cut to the edges of the surface they land on. Fatal headshots give a cloud of blood. Off by default, to keep the original look. Turn it on in PC Options > Graphics; `settings.toml` contains its parameters, `blood_cloud.toml` controls the cloud's look. Splat textures are PNGs in `resources\blood\`.
   - **Your own splat textures** - Put PNGs in `resources\blood\wall\` and `resources\blood\ground\` (beside the exe), up to 8 per folder; each splat picks one at random. Use square images with a transparent background, 512x512 at most (sides of 512, 256 or 128). Splats aren't lit in game, so the image sets their brightness, and they're turned at random angles. Restart the game to see changes; a quick save made earlier brings back the old textures.
-- **Bodies stay** - NPC bodies, friend and enemy, stay where they fell with their guns instead of fading away (a knocked-off helmet still disappears). Off by default. Turn it on in PC Options > Display > Bodies; `max_corpses` in `settings.toml` sets how many stay (64 by default), past that the oldest fades out.
+- **Bodies stay** - NPC bodies, friend and enemy, stay where they fell with their guns instead of fading away (a knocked-off helmet still disappears). Off by default. Turn it on in PC Options > Graphics > Bodies; `max_corpses` in `settings.toml` sets how many stay (64 by default), past that the oldest fades out.
 <p align="center">
   <img src="https://github.com/user-attachments/assets/dd31f4e3-d883-45b2-8427-67d7e94887b8" width="48%" alt="Carnage" />
   <img src="https://github.com/user-attachments/assets/dbf05f86-4c78-41e3-91f5-d1a9fab123b2" width="48%" alt="Pause menu" />
@@ -79,9 +79,9 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 - **Mouse in the menus** - A pointer in most menus and on the pause screen. Hover to select, click to enter, right-click to go back, and use the wheel to scroll. The pointer hides in play, during movies and while you use the keyboard.
 
 ### General
-- **PC Options menu** - A PC Options box on the in-game Options screen opens a page of display, sound, mouse and keybind settings. Changes apply at once, without a restart, and are saved to `settings.toml`.
+- **PC Options menu** - A PC Options box on the in-game Options screen opens a page of settings in six categories (General, Display, Graphics, Audio, Controls, Experimental), with switches, sliders you can drag and a scrolling list. Changes apply at once, without a restart, and are saved to `settings.toml`.
 - **Esc goes back in menus** - Esc acts as Back in the menus and pauses in play. On the main menu, Esc or Backspace asks to quit the game.
-- **Quick save and load** - In a mission, F5 saves and F9 loads (rebindable in PC Options > Keybinds). One slot, kept in `quicksave\MOHF.qsv` beside the exe, so it still loads after a restart: start any mission and press F9. A new version of the exe can't load an older one's quick save.
+- **Quick save and load** - In a mission, F5 saves and F9 loads (rebindable in PC Options > Controls). One slot, kept in `quicksave\MOHF.qsv` beside the exe, so it still loads after a restart: start any mission and press F9. A new version of the exe can't load an older one's quick save.
 - **Load your last game at launch** - The game you last saved or loaded is loaded when the game starts, so your progress is in the Mission Log right away; no need to load it by hand each time. With no saved games, the game starts fresh. Set `auto_load = false` in `settings.toml` to start fresh every time, as on console.
 - **Skip intro movies** - Set `skip_intros = true` in `settings.toml` to go straight to the main menu at launch, without the EA logo, title and intro movies.
 

@@ -369,6 +369,7 @@ private:
     void DrawFrame(Target* t, uint32_t bi);
     void BlitFrame(Target& t);
     void RenderUi();
+    void UploadUiImages();  // app::SetUiImage's slots into textures in ui_heap_ (after ImGui's font)
     void ReleaseOldTextures();
     void ResetFrame();
     void CountFps();
@@ -486,7 +487,12 @@ private:
     ComPtr<ID3D12DescriptorHeap> smp_heap_;
     ComPtr<ID3D12DescriptorHeap> rtv_heap_;
     ComPtr<ID3D12DescriptorHeap> dsv_heap_;
-    ComPtr<ID3D12DescriptorHeap> ui_heap_;
+    ComPtr<ID3D12DescriptorHeap> ui_heap_;  // ImGui's font, then the title's images (app::kUiImages)
+    struct UiTex {
+        ComPtr<ID3D12Resource> res;
+        uint64_t version = 0;
+    };
+    UiTex ui_tex_[app::kUiImages];
     uint32_t srv_inc_ = 0;
     uint32_t smp_inc_ = 0;
     uint32_t rtv_inc_ = 0;
@@ -649,6 +655,7 @@ D3D12Backend::~D3D12Backend() {
         Flush();
         std::lock_guard lock(app::UiLock());
         ImGui_ImplDX12_Shutdown();
+        for (int i = 0; i < app::kUiImages; i++) app::UiImageSlots()[i].id = nullptr;  // the textures go with us
     }
     if (event_) CloseHandle(event_);
 }
@@ -729,7 +736,7 @@ void D3D12Backend::CreateHeaps() {
     smp_inc_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, kSamplerCount, true, smp_heap_);
     rtv_inc_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kRtvCount + kFrames, false, rtv_heap_);
     dsv_inc_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvCount, false, dsv_heap_);
-    CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1, true, ui_heap_);
+    CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1 + app::kUiImages, true, ui_heap_);
     for (uint32_t i = kRtvCount; i-- > 0;) free_rtv_.push_back(i);
     for (uint32_t i = kDsvCount; i-- > 0;) free_dsv_.push_back(i);
 }
@@ -1180,8 +1187,9 @@ ComPtr<ID3D12Resource> D3D12Backend::CreatePixelTexture(const std::vector<uint8_
     ComPtr<ID3D12Resource> tex;
     D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
     D3D12_RESOURCE_DESC td = Texture2DDesc(DXGI_FORMAT_B8G8R8A8_UNORM, w, h);
-    dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-                                  IID_PPV_ARGS(&tex));
+    if (FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                             IID_PPV_ARGS(&tex))))
+        return nullptr;
     uint32_t row = UploadPitch(w * 4);
     Alloc a = Upload(uint64_t(row) * h, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
     for (uint32_t y = 0; y < h; y++) std::memcpy(a.cpu + size_t(y) * row, &px[size_t(y) * pitch], w * 4);
@@ -1212,6 +1220,7 @@ void D3D12Backend::UploadTarget(Target& t, const Surface& s) {
         DecodeLevel(d, 0, 0, static_cast<const uint8_t*>(kernel::HostPtr(d.data)), nullptr, px, pitch);
     }
     ComPtr<ID3D12Resource> tex = CreatePixelTexture(px, pitch, d.width, d.height);
+    if (!tex) return;
     Transition(t.res.Get(), t.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
     SetBlitTarget(Cpu(rtv_heap_.Get(), t.view, rtv_inc_), t.w, t.h);
     float uv[4] = {0, 0, 1, 1};
@@ -2694,8 +2703,36 @@ void D3D12Backend::BlitFrame(Target& t) {
     Blit(t.res.Get(), t.fmt, uv, {.gamma = gamma_});
 }
 
+void D3D12Backend::UploadUiImages() {
+    app::UiImageSlot* slots = app::UiImageSlots();
+    for (int i = 0; i < app::kUiImages; i++) {
+        app::UiImageSlot& s = slots[i];
+        UiTex& t = ui_tex_[i];
+        if (s.version == t.version && (t.res || s.px.empty())) continue;
+        t.version = s.version;
+        if (t.res) Release(std::move(t.res));  // the GPU may still read it this frame
+        t.res.Reset();
+        s.id = nullptr;
+        if (s.px.empty()) continue;
+        t.res = CreatePixelTexture(s.px, s.w * 4, s.w, s.h);
+        if (!t.res) continue;
+        D3D12_SHADER_RESOURCE_VIEW_DESC sv{};
+        sv.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        sv.Texture2D.MipLevels = 1;
+        D3D12_CPU_DESCRIPTOR_HANDLE cpu = ui_heap_->GetCPUDescriptorHandleForHeapStart();
+        D3D12_GPU_DESCRIPTOR_HANDLE gpu = ui_heap_->GetGPUDescriptorHandleForHeapStart();
+        cpu.ptr += size_t(1 + i) * srv_inc_;
+        gpu.ptr += uint64_t(1 + i) * srv_inc_;
+        dev_->CreateShaderResourceView(t.res.Get(), &sv, cpu);
+        s.id = reinterpret_cast<void*>(gpu.ptr);
+    }
+}
+
 void D3D12Backend::RenderUi() {
     std::lock_guard lock(app::UiLock());
+    UploadUiImages();
     ImGui_ImplDX12_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();

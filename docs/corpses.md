@@ -1,7 +1,7 @@
 # Bodies that stay
 
 Killed soldiers, friend or foe, stay where they fell instead of fading away (`corpses` in settings.toml, PC Options
-> Display > Bodies). Code: `src/common/corpses.cpp`, overrides in `src/game/hooks.cpp`, a `[[hook]]` in
+> Graphics > Bodies). Code: `src/common/corpses.cpp`, overrides in `src/game/hooks.cpp`, a `[[hook]]` in
 `config/game.toml`. Addresses are the Xbox build's.
 
 ## How a soldier dies in the game

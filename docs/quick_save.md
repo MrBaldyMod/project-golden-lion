@@ -1,7 +1,7 @@
 # Quick save and load
 
 In a mission, F5 saves and F9 loads (`quick_save` / `quick_load` in `[controls]`, rebindable on PC Options >
-Keybinds). A short message at the top of the picture reports the result. The keys do nothing in the front end, on
+Controls). A short message at the top of the picture reports the result. The keys do nothing in the front end, on
 the pause screen, while the PC options page is up, on loading screens and in movies.
 
 One slot, kept in memory and written in the background to `quicksave\MOHF.qsv` beside the executable. After a

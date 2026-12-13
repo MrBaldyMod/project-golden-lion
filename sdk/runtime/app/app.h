@@ -88,6 +88,21 @@ void FinishHandover();  // any thread but the window thread's: opens the game wi
 // held around ImGui: the window thread's messages and the renderer's frame
 std::recursive_mutex& UiLock();
 
+// images for the title's ImGui pages, in slots. SetUiImage (any thread) gives a slot BGRA pixels, rows top first,
+// w * 4 bytes each (empty pixels clear the slot); the renderer makes a texture of it before its next UI frame and
+// UiImage (UiLock held, e.g. in GameInfo::ui) gives its ImTextureID, null until then. Direct3D 12 only: with the
+// other renderers UiImage stays null
+inline constexpr int kUiImages = 8;
+void SetUiImage(int slot, std::vector<uint8_t> bgra, uint32_t w, uint32_t h);
+void* UiImage(int slot);
+struct UiImageSlot {
+    std::vector<uint8_t> px;
+    uint32_t w = 0, h = 0;
+    uint64_t version = 0;  // raised by each SetUiImage
+    void* id = nullptr;    // the renderer's texture, set by it
+};
+UiImageSlot* UiImageSlots();  // the renderer's side: kUiImages slots, UiLock held
+
 // what the game repo defines once
 struct Option {  // a setting in the settings file, flag or value
     const char* key;

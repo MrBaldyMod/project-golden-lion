@@ -67,3 +67,12 @@ add_custom_command(TARGET MOHF POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DSRC=${SETTINGS_DEFAULT} -DDST=$<TARGET_FILE_DIR:MOHF>/settings.toml
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/copy_if_missing.cmake
     VERBATIM)
+
+# the version shown on the PC options page: the newest git tag, checked at every build (tools/version.cmake)
+add_custom_target(mohf_version
+    COMMAND ${CMAKE_COMMAND} -DREPO=${CMAKE_CURRENT_SOURCE_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated_include/mohf_version.h
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/version.cmake
+    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated_include/mohf_version.h
+    VERBATIM)
+add_dependencies(MOHF mohf_version)

@@ -32,7 +32,7 @@ Confirmed in play 2026-12-12.
 
 ## Atmosphere
 
-`atmosphere` in settings.toml and PC Options > Display (default off). Per level in `resources\lighting.toml`: a
+`atmosphere` in settings.toml and PC Options > Experimental (default off). Per level in `resources\lighting.toml`: a
 `[default]` table, and a `[level."<mission>_<level>"]` table that takes the place of any of its keys. The file is
 written with the defaults if it is missing, and read again when it changes. The defaults have no rays or fog, so a
 level shows them only once it has been tuned.
@@ -74,7 +74,7 @@ two pools of the light manager `0x19A1F8`, created by `0x43760` (by name, from a
 | `+0x94` | animation frame (word), `+0x96` direction bit |
 | `+0xA0` | next in its list |
 
-`dynamic_lights` in settings.toml and PC Options > Display (default off). After each gameplay frame (`0xA8230`
+`dynamic_lights` in settings.toml and PC Options > Experimental (default off). After each gameplay frame (`0xA8230`
 override) the game thread copies the live lights (place, radius, colour / 255). The composite pass takes the 32
 nearest the eye and adds, to each world pixel within a light's radius times `lights_range`: its colour x (1 -
 distance / radius)^2 x the facing (the normal rebuilt from depth, `0.25 + 0.75 x cos`, soft as the normals are
@@ -149,7 +149,7 @@ Like the other lights they shine through walls within their radius.
 
 ## Contact shadows
 
-`contact_shadows` in settings.toml and PC Options > Display > Shadows, under Dynamic lights (default off); per level
+`contact_shadows` in settings.toml and PC Options > Experimental > Shadows, under Dynamic lights (default off); per level
 `shadows` (strength, 0 to 1) and `shadows_length` (units) in lighting.toml and the F2 editor. In the composite, each
 light that would show on a pixel (dynamic lights and lamps) is checked along the line from the pixel toward it, up to
 `shadows_length` and short of the light: 16 steps, closer together near the pixel, starting from a 4 x 4 ordered
@@ -162,7 +162,7 @@ weapon is drawn after the pass, so it casts none.
 
 ## Ambient occlusion
 
-`ssao` in settings.toml (default off; PC Options > Display > Ambient occlusion); per level `ao` (strength) and
+`ssao` in settings.toml (default off; PC Options > Experimental > Ambient occlusion); per level `ao` (strength) and
 `ao_radius` (units) in lighting.toml and the F2 editor. It shares the rays' half-size pass (the pass takes three
 textures and the composite already reads depth, frame and rays): rays in rgb, occlusion in alpha. Each half-size
 pixel takes 12 points of the world on a spiral within `ao_radius` of it on screen (at most 8% of the frame's height

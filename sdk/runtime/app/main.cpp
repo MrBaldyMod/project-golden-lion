@@ -219,6 +219,28 @@ std::recursive_mutex& UiLock() {
     return m;
 }
 
+UiImageSlot* UiImageSlots() {
+    static UiImageSlot slots[kUiImages];
+    return slots;
+}
+
+void SetUiImage(int slot, std::vector<uint8_t> bgra, uint32_t w, uint32_t h) {
+    if (slot < 0 || slot >= kUiImages) return;
+    if (bgra.size() < size_t(w) * h * 4) bgra.clear();
+    std::lock_guard lock(UiLock());
+    UiImageSlot& s = UiImageSlots()[slot];
+    s.px = std::move(bgra);
+    s.w = s.px.empty() ? 0 : w;
+    s.h = s.px.empty() ? 0 : h;
+    s.version++;
+}
+
+void* UiImage(int slot) {
+    if (slot < 0 || slot >= kUiImages) return nullptr;
+    std::lock_guard lock(UiLock());
+    return UiImageSlots()[slot].id;
+}
+
 void ApplyDisplay() { PostMessageW(g_hwnd, kApplyDisplay, 0, 0); }
 void OpenGameWindow(bool apply) { SendMessageW(g_hwnd, kOpenWindow, apply, 0); }
 

@@ -19,10 +19,15 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
+
+#include <wincodec.h>
+#include <wrl/client.h>
 
 #include <imgui.h>
 
@@ -39,8 +44,12 @@
 #include "lighting.h"
 #include "kernel/kernel.h"
 #include "menu_mouse.h"
+#include "mohf_version.h"
 
 namespace pcmenu {
+
+namespace fs = std::filesystem;
+using Microsoft::WRL::ComPtr;
 
 bool g_tv_safe_area = false;
 uint32_t g_volume = 100;
@@ -330,19 +339,105 @@ void SaveAll() {
 }
 
 // ---- the page ----
+// A panel drawn over the game in the middle of the window, at the same share of its height on any screen (the art is
+// 2400 x 1600, resources\menu\panel.png; the level shows around it): categories on the left, the chosen category's
+// options on the right (scrolling), the focused option's description below them and the version at the top left.
+
+enum class Kind { Choice, Toggle, Slider, Key, Button, Header };
 
 struct Row {
+    Kind kind = Kind::Choice;
     std::string label;
     std::string help;
-    std::function<std::string()> value;      // shown on the right
-    std::function<float()> fill;             // a slider's position, 0..1; null for none
-    std::function<void(int)> change;         // left (-1) or right (+1); null for none
-    std::function<void()> activate;          // Enter; null: Enter acts as right
-    float indent = 0;                        // the label's indent in shell units: a row that belongs to the one above
+    std::function<std::string()> value;  // Choice, Slider and Key: the text shown
+    std::function<bool()> on;            // Toggle: its state
+    std::function<float()> fill;         // Slider: its position, 0..1
+    std::function<void(int)> change;     // Left (-1) or Right (+1); null for none
+    std::function<void()> activate;      // Enter or a click on the row; null: as Right
+    bool child = false;                  // belongs to the row above it: indented
+    std::function<bool()> active;        // a child's parent is on (null: always); dimmed while not, still changeable
+    int action = -1;                     // Key: the action (kbm)
 };
 
-const char* kTabs[] = {"Display", "Sound", "Controls", "Keybinds"};
-constexpr int kTabCount = 4;
+bool g_changed = false;
+
+Row Choice(std::string label, std::string help, std::function<std::string()> value, std::function<void(int)> change) {
+    Row r;
+    r.label = std::move(label);
+    r.help = std::move(help);
+    r.value = std::move(value);
+    r.change = std::move(change);
+    return r;
+}
+
+Row Slider(std::string label, std::string help, std::function<std::string()> value, std::function<float()> fill,
+           std::function<void(int)> change) {
+    Row r = Choice(std::move(label), std::move(help), std::move(value), std::move(change));
+    r.kind = Kind::Slider;
+    r.fill = std::move(fill);
+    r.activate = [] {};  // Enter does nothing on a slider
+    return r;
+}
+
+// a flag: Left sets it off, Right on, Enter or a click flips it. after: run after each change
+Row Flag(std::string label, std::string help, bool* flag, std::function<void()> after) {
+    Row r;
+    r.label = std::move(label);
+    r.help = std::move(help);
+    r.on = [flag] { return std::atomic_ref<bool>(*flag).load(); };
+    auto set = [flag, after](bool v) {
+        if (std::atomic_ref<bool>(*flag).load() == v) return;
+        std::atomic_ref<bool>(*flag).store(v);
+        if (after) after();
+        g_changed = true;
+    };
+    r.change = [set](int dir) { set(dir > 0); };
+    r.activate = [flag, set] { set(!std::atomic_ref<bool>(*flag).load()); };
+    return r;
+}
+
+// an on/off switch
+Row Toggle(std::string label, std::string help, bool* flag, std::function<void()> after = {}) {
+    Row r = Flag(std::move(label), std::move(help), flag, std::move(after));
+    r.kind = Kind::Toggle;
+    return r;
+}
+
+// a flag shown as two named choices: off (left) and on (right)
+Row Pair(std::string label, std::string help, bool* flag, const char* off, const char* on,
+         std::function<void()> after = {}) {
+    Row r = Flag(std::move(label), std::move(help), flag, std::move(after));
+    r.value = [flag, off, on] { return std::string(std::atomic_ref<bool>(*flag).load() ? on : off); };
+    return r;
+}
+
+Row Header(std::string label) {
+    Row r;
+    r.kind = Kind::Header;
+    r.label = std::move(label);
+    return r;
+}
+
+Row Child(Row r, std::function<bool()> active) {
+    r.child = true;
+    r.active = std::move(active);
+    return r;
+}
+
+bool Focusable(const Row& r) { return r.kind != Kind::Header; }
+
+const char* kCategories[] = {"General", "Display", "Graphics", "Audio", "Controls", "Experimental"};
+constexpr int kCategoryCount = 6;
+const char* kCategoryHelp[] = {
+    "The field of view, and the frame rate counter.",
+    "The window, the frame rate, widescreen and the TV border.",
+    "The picture's resolution and brightness, bullet holes, blood and bodies.",
+    "The volume and the speakers.",
+    "Mouse and walking speed, and the key for each action.",
+    "New lighting the original game does not have: god rays and fog, light from explosions, gunfire and fires, "
+    "shadows and ambient occlusion. Still being worked on.",
+};
+const char* kSaved = "  Changes apply at once and are saved to settings.toml when you leave.";
 
 std::atomic<bool> g_quit{false};  // the quit question is up (Backspace on the main menu)
 bool g_quit_yes = false;           // its choice; No first
@@ -351,12 +446,14 @@ std::recursive_mutex g_lock;  // the page's state: the game's thread (input) and
 std::atomic<bool> g_on_options{false};
 std::atomic<bool> g_selected{false};  // the PC box is highlighted
 std::atomic<bool> g_open{false};      // the page is up
-int g_tab = 0;
-int g_row = -1;      // -1: the tab bar
-int g_scroll = 0;    // first row shown
+int g_cat = 0;          // the category shown
+bool g_in_list = false; // the focus: false the categories, true the options
+int g_row = 0;          // the focused option
+float g_scroll = 0;     // the options' scroll, in panel units: wanted
+float g_shown = 0;      //   and drawn (eased toward it)
+bool g_follow = false;  // scroll the focused option into view (it was moved by a key or a button)
 std::atomic<int> g_capture{-1};      // the action whose key is being changed, -1 none
 std::atomic<int> g_captured_key{0};  // from Message: a key code, -1 cancelled
-bool g_changed = false;
 
 // what the controller layout calls the actions
 std::string ActionLabel(const char* name) {
@@ -386,336 +483,296 @@ int Cycle(T& v, const std::vector<T>& choices, int dir) {
     return i;
 }
 
-std::vector<Row> Rows(int tab) {
+bool Flag(bool& b) { return std::atomic_ref<bool>(b).load(); }
+
+std::vector<Row> Rows(int cat) {
     std::vector<Row> rows;
     app::Settings& s = app::Get();
-    switch (tab) {
-        case 0:
-            rows.push_back({"Display mode", "Fullscreen, a borderless window over the desktop, or a window.",
-                            [&s] {
-                                const char* n[] = {"Fullscreen", "Borderless", "Windowed"};
-                                return std::string(n[uint32_t(s.display_mode) % 3]);
-                            },
-                            nullptr,
-                            [&s](int dir) {
-                                int m = std::clamp(int(s.display_mode) + dir, 0, 2);
-                                if (m == int(s.display_mode)) return;
-                                s.display_mode = app::DisplayMode(m);
-                                app::ApplyDisplay();
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Render resolution",
-                            "The 3D picture's resolution, as a share of the screen's height. 100% matches the "
-                            "screen; above it renders larger and shrinks to fit (sharper, slower), below it renders "
-                            "smaller (faster, softer).",
-                            [&s] {
-                                // RenderScale is the guest height's multiplier: 480 lines times it are those drawn
-                                int lines = int(app::RenderScale(480) * 480.0f + 0.5f);
-                                return std::to_string(s.render_percent) + "% (" + std::to_string(lines) + "p)";
-                            },
-                            nullptr,
-                            [&s](int dir) {
-                                uint32_t v = s.render_percent;
-                                Cycle(v, std::vector<uint32_t>{50, 75, 100, 125, 150, 200}, dir);
-                                if (v == s.render_percent) return;
-                                // the renderer reads it after each present and remakes its targets on a change
-                                std::atomic_ref<uint32_t>(s.render_percent).store(v);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Gamma",
-                            "Brightens the dark and middle tones, for dark levels, and keeps black and white as "
-                            "they are. 1.00 is the game's own picture; higher is brighter.",
-                            [&s] { return Num(s.gamma, 2) + (std::fabs(s.gamma - 1.0f) < 1e-3f ? " (default)" : ""); },
-                            [&s] { return (s.gamma - app::kGammaMin) / (app::kGammaMax - app::kGammaMin); },
-                            [&s](int dir) {
-                                float v = std::round(s.gamma * 20.0f + dir) / 20.0f;  // steps of 0.05
-                                v = std::clamp(v, app::kGammaMin, app::kGammaMax);
-                                if (v == s.gamma) return;
-                                // the renderer compares it at each present and remakes its lookup on a change
-                                std::atomic_ref<float>(s.gamma).store(v);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Vertical sync", "Waits for the monitor's refresh: no tearing.",
-                            [&s] { return std::string(s.vsync ? "On" : "Off"); }, nullptr,
-                            [&s](int) {
-                                s.vsync = !s.vsync;
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Frame rate limit",
-                            "The most frames a second in play. The console ran at 60. Menus stay at 60, or 30. "
-                            "With vertical sync on, the monitor's refresh rate is the most.",
-                            [&s] {
-                                if (s.fps_cap == 0) return std::string("Unlocked");
-                                if (s.fps_cap == app::kFpsCapRefresh) return std::string("Monitor refresh");
-                                return std::to_string(s.fps_cap) + " FPS";
-                            },
-                            nullptr,
-                            [&s](int dir) {
-                                uint32_t v = s.fps_cap;
-                                Cycle(v, std::vector<uint32_t>{30, 60, 90, 120, 144, 165, 240, 0}, dir);
-                                if (v != s.fps_cap) {
-                                    s.fps_cap = v;
-                                    g_changed = true;
-                                }
-                            },
-                            nullptr});
-            rows.push_back({"FPS counter",
-                            "Shows the frames a second and the time each frame takes, in a corner of the screen.",
-                            [] { return std::string(fpsdisplay::g_enabled ? "On" : "Off"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(fpsdisplay::g_enabled).store(!fpsdisplay::g_enabled);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Metrics location", "The corner the FPS counter shows in.",
-                            [] { return std::string(fpsdisplay::g_top_right ? "Top right" : "Top left"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(fpsdisplay::g_top_right).store(!fpsdisplay::g_top_right);
-                                g_changed = true;
-                            },
-                            nullptr, 14});
-            rows.push_back({"TV safe area",
-                            "On, menus and the HUD keep the console's 2.5% border for TVs. Off, they fill the "
-                            "screen.",
-                            [] { return std::string(g_tv_safe_area ? "On" : "Off"); }, nullptr,
-                            [](int) {
-                                g_tv_safe_area = !g_tv_safe_area;
-                                WriteSafeArea(g_screen);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Field of view",
-                            "How wide the view is in play, in horizontal degrees. 70 is the game's own. Aiming and "
-                            "scopes zoom in from it; a scope at full zoom is unchanged.",
-                            [] { return std::to_string(fov::Degrees()) + (fov::Degrees() == fov::kDefault ? " (default)" : ""); },
-                            nullptr,
-                            [](int dir) {
-                                int v = std::clamp(int(fov::Degrees()) + dir * 5, int(fov::kMin), int(fov::kMax));
-                                if (uint32_t(v) == fov::g_fov) return;
-                                fov::g_fov = uint32_t(v);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Fixed FOV in scenes",
-                            "On: cutscenes and mounted guns show the game's own 70, then your field of view comes "
-                            "back. Off: your field of view everywhere.",
-                            [] { return std::string(fov::g_fixed ? "On" : "Off"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(fov::g_fixed).store(!fov::g_fixed);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Mounted guns only",
-                            "Yes: only mounted guns show 70; cutscenes keep your field of view. Does nothing while "
-                            "Fixed FOV in scenes is Off.",
-                            [] { return std::string(fov::g_fixed_guns_only ? "Yes" : "No"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(fov::g_fixed_guns_only).store(!fov::g_fixed_guns_only);
-                                g_changed = true;
-                            },
-                            nullptr, 14});
-            rows.push_back({"Widescreen",
-                            "16:9 shows more to the sides in play, with the same height and nothing stretched; the "
-                            "HUD and menus keep their shape in the middle. 4:3 is the console's picture with bars "
-                            "at the sides. Needs a monitor or window 3:2 or wider.",
-                            [] { return std::string(widescreen::g_enabled ? "16:9" : "4:3"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(widescreen::g_enabled).store(!widescreen::g_enabled);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"HUD position",
-                            "With 16:9: Edges puts the compass and the ammo at the sides of the screen, Centre keeps "
-                            "the whole HUD in the middle, as on a 4:3 screen.",
-                            [] { return std::string(widescreen::g_hud_edges ? "Edges" : "Centre"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(widescreen::g_hud_edges).store(!widescreen::g_hud_edges);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Bullet holes",
-                            "Bullet holes kept before the oldest go. 512 is the game's own. A change takes effect at "
-                            "the next level start or load.",
-                            [] {
-                                return std::to_string(decals::g_max) +
-                                       (decals::g_max == decals::kDefaultMax ? " (default)" : "");
-                            },
-                            nullptr,
-                            [](int dir) {
-                                uint32_t v = decals::g_max;
-                                Cycle(v, std::vector<uint32_t>{512, 1024, 2048, 4096}, dir);
-                                if (v == decals::g_max) return;
-                                decals::g_max = v;
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Blood",
-                            "Blood splats on walls and the ground near soldiers hit by bullets. Off, none are made "
-                            "and those already there go.",
-                            [] { return std::string(blood::g_enabled ? "On" : "Off"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(blood::g_enabled).store(!blood::g_enabled);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Blood splats",
-                            "Blood splats kept before the oldest go. A change takes effect at the next level start "
-                            "or load.",
-                            [] {
-                                return std::to_string(blood::g_splats_kept) +
-                                       (blood::g_splats_kept == blood::kSplatsDefault ? " (default)" : "");
-                            },
-                            nullptr,
-                            [](int dir) {
-                                uint32_t v = blood::g_splats_kept;
-                                Cycle(v, std::vector<uint32_t>{128, 256, 512}, dir);
-                                if (v == blood::g_splats_kept) return;
-                                blood::g_splats_kept = v;
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Bodies",
-                            "Stay: soldiers killed, friend or foe, stay where they fell, with their guns; the oldest "
-                            "fade out past the limit (max_corpses in settings.toml). Fade: bodies fade away after a "
-                            "few seconds, as on the console.",
-                            [] { return std::string(corpses::g_enabled ? "Stay" : "Fade"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(corpses::g_enabled).store(!corpses::g_enabled);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Atmosphere",
-                            "God rays from the sun and distance fog, tuned for each level (resources\\lighting.toml). "
-                            "Levels with none set look as before.",
-                            [] { return std::string(lighting::g_atmosphere ? "On" : "Off"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(lighting::g_atmosphere).store(!lighting::g_atmosphere);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Dynamic lights",
-                            "Explosions, muzzle flashes and fires light the walls and floors around them. Strength "
-                            "per level in resources\\lighting.toml.",
-                            [] { return std::string(lighting::g_lights ? "On" : "Off"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(lighting::g_lights).store(!lighting::g_lights);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Shadows",
-                            "Things on screen block the dynamic lights: a crate or a soldier between a flash and the "
-                            "wall behind it leaves a shadow (contact shadows, from the depth of the scene).",
-                            [] { return std::string(lighting::g_shadows ? "On" : "Off"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(lighting::g_shadows).store(!lighting::g_shadows);
-                                g_changed = true;
-                            },
-                            nullptr, 14});
-            rows.push_back({"Ambient occlusion",
-                            "Shade in corners, creases and on the ground under things, from the depth of the scene "
-                            "(SSAO). Strength per level in resources\\lighting.toml.",
-                            [] { return std::string(lighting::g_ssao ? "On" : "Off"); }, nullptr,
-                            [](int) {
-                                std::atomic_ref<bool>(lighting::g_ssao).store(!lighting::g_ssao);
-                                g_changed = true;
-                            },
-                            nullptr});
+    switch (cat) {
+        case 0:  // General
+            rows.push_back(Choice(
+                "Field of view",
+                "How wide the view is in play, in horizontal degrees. 70 is the game's own. Aiming and scopes zoom in "
+                "from it; a scope at full zoom is unchanged.",
+                [] { return std::to_string(fov::Degrees()) + (fov::Degrees() == fov::kDefault ? " (default)" : ""); },
+                [](int dir) {
+                    int v = std::clamp(int(fov::Degrees()) + dir * 5, int(fov::kMin), int(fov::kMax));
+                    if (uint32_t(v) == fov::g_fov) return;
+                    fov::g_fov = uint32_t(v);
+                    g_changed = true;
+                }));
+            rows.push_back(Toggle("Fixed FOV in scenes",
+                                  "On: cutscenes and mounted guns show the game's own 70, then your field of view "
+                                  "comes back. Off: your field of view everywhere.",
+                                  &fov::g_fixed));
+            rows.push_back(Child(Toggle("Mounted guns only",
+                                        "On: only mounted guns show 70; cutscenes keep your field of view. Does "
+                                        "nothing while Fixed FOV in scenes is off.",
+                                        &fov::g_fixed_guns_only),
+                                 [] { return Flag(fov::g_fixed); }));
+            rows.push_back(Toggle("FPS counter",
+                                  "Shows the frames a second and the time each frame takes, in a corner of the screen.",
+                                  &fpsdisplay::g_enabled));
+            rows.push_back(Child(Pair("Metrics location", "The corner the FPS counter shows in.",
+                                      &fpsdisplay::g_top_right, "Top left", "Top right"),
+                                 [] { return Flag(fpsdisplay::g_enabled); }));
             break;
-        case 1:
-            rows.push_back({"Master volume", "Everything the game plays: music, effects and speech.",
-                            [] { return std::to_string(g_volume) + "%"; }, [] { return g_volume / 100.0f; },
-                            [](int dir) {
-                                int v = std::clamp(int(g_volume) + dir * 5, 0, 100);
-                                if (uint32_t(v) == g_volume) return;
-                                g_volume = uint32_t(v);
-                                audio::SetVolume(g_volume / 100.0f);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Speakers", "Automatic follows the default sound device.",
-                            [&s] {
-                                const char* n[] = {"Automatic", "Stereo", "5.1 surround", "Mono"};
-                                return std::string(n[std::min(s.audio_output, 3u)]);
-                            },
-                            nullptr,
-                            [&s](int dir) {
-                                uint32_t v = uint32_t(std::clamp(int(s.audio_output) + dir, 0, 3));
-                                if (v == s.audio_output) return;
-                                s.audio_output = v;
-                                audio::SetOutputMode(v);
-                                g_changed = true;
-                            },
-                            nullptr});
+        case 1:  // Display
+            rows.push_back(Choice("Display mode", "Fullscreen, a borderless window over the desktop, or a window.",
+                                  [&s] {
+                                      const char* n[] = {"Fullscreen", "Borderless", "Windowed"};
+                                      return std::string(n[uint32_t(s.display_mode) % 3]);
+                                  },
+                                  [&s](int dir) {
+                                      int m = std::clamp(int(s.display_mode) + dir, 0, 2);
+                                      if (m == int(s.display_mode)) return;
+                                      s.display_mode = app::DisplayMode(m);
+                                      app::ApplyDisplay();
+                                      g_changed = true;
+                                  }));
+            rows.push_back(Toggle("Vertical sync", "Waits for the monitor's refresh: no tearing.", &s.vsync));
+            rows.push_back(Choice("Frame rate limit",
+                                  "The most frames a second in play. The console ran at 60. Menus stay at 60, or 30. "
+                                  "With vertical sync on, the monitor's refresh rate is the most.",
+                                  [&s] {
+                                      if (s.fps_cap == 0) return std::string("Unlocked");
+                                      if (s.fps_cap == app::kFpsCapRefresh) return std::string("Monitor refresh");
+                                      return std::to_string(s.fps_cap) + " FPS";
+                                  },
+                                  [&s](int dir) {
+                                      uint32_t v = s.fps_cap;
+                                      Cycle(v, std::vector<uint32_t>{30, 60, 90, 120, 144, 165, 240, 0}, dir);
+                                      if (v != s.fps_cap) {
+                                          s.fps_cap = v;
+                                          g_changed = true;
+                                      }
+                                  }));
+            rows.push_back(Pair("Widescreen",
+                                "16:9 shows more to the sides in play, with the same height and nothing stretched; "
+                                "the HUD and menus keep their shape in the middle. 4:3 is the console's picture with "
+                                "bars at the sides. Needs a monitor or window 3:2 or wider.",
+                                &widescreen::g_enabled, "4:3", "16:9"));
+            rows.push_back(Child(Pair("HUD position",
+                                      "With 16:9: Edges puts the compass and the ammo at the sides of the screen, "
+                                      "Centre keeps the whole HUD in the middle, as on a 4:3 screen.",
+                                      &widescreen::g_hud_edges, "Centre", "Edges"),
+                                 [] { return Flag(widescreen::g_enabled); }));
+            rows.push_back(Toggle("TV safe area",
+                                  "On, menus and the HUD keep the console's 2.5% border for TVs. Off, they fill the "
+                                  "screen.",
+                                  &g_tv_safe_area, [] { WriteSafeArea(g_screen); }));
             break;
-        case 2:
-            rows.push_back({"Mouse sensitivity", "Look speed. The game's own Invert Y option applies.",
-                            [] { return Num(kbm::Sensitivity(), 2); },
-                            [] { return std::clamp((kbm::Sensitivity() - 0.1f) / 4.9f, 0.0f, 1.0f); },
-                            [](int dir) {
-                                float v = std::round(kbm::Sensitivity() * 20.0f + dir) / 20.0f;  // steps of 0.05
-                                kbm::SetSensitivity(std::clamp(v, 0.1f, 5.0f));
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Zoom sensitivity",
-                            "Mouse speed while aiming. 0% slows it as much as the game slows a controller; 100% "
-                            "not at all. Scopes keep the same feel at every zoom level.",
-                            [] { return std::to_string(int(std::lround(kbm::ZoomSensitivity() * 100))) + "%"; },
-                            [] { return kbm::ZoomSensitivity(); },
-                            [](int dir) {
-                                float v = std::round(kbm::ZoomSensitivity() * 10.0f + dir) / 10.0f;
-                                kbm::SetZoomSensitivity(v);
-                                g_changed = true;
-                            },
-                            nullptr});
-            rows.push_back({"Walk speed",
-                            "Movement speed while the Walk key is held, as a controller's stick pushed part of the "
-                            "way. Any direction.",
-                            [] { return std::to_string(kbm::WalkPercent()) + "%"; },
-                            [] { return (kbm::WalkPercent() - 10) / 80.0f; },
-                            [](int dir) {
-                                kbm::SetWalkPercent((kbm::WalkPercent() / 5 + dir) * 5);  // steps of 5%
-                                g_changed = true;
-                            },
-                            nullptr});
+        case 2:  // Graphics
+            rows.push_back(Choice("Render resolution",
+                                  "The 3D picture's resolution, as a share of the screen's height. 100% matches the "
+                                  "screen; above it renders larger and shrinks to fit (sharper, slower), below it "
+                                  "renders smaller (faster, softer).",
+                                  [&s] {
+                                      // RenderScale is the guest height's multiplier: 480 lines times it are those drawn
+                                      int lines = int(app::RenderScale(480) * 480.0f + 0.5f);
+                                      return std::to_string(s.render_percent) + "% (" + std::to_string(lines) + "p)";
+                                  },
+                                  [&s](int dir) {
+                                      uint32_t v = s.render_percent;
+                                      Cycle(v, std::vector<uint32_t>{50, 75, 100, 125, 150, 200}, dir);
+                                      if (v == s.render_percent) return;
+                                      // the renderer reads it after each present and remakes its targets on a change
+                                      std::atomic_ref<uint32_t>(s.render_percent).store(v);
+                                      g_changed = true;
+                                  }));
+            rows.push_back(Slider("Gamma",
+                                  "Brightens the dark and middle tones, for dark levels, and keeps black and white as "
+                                  "they are. 1.00 is the game's own picture; higher is brighter.",
+                                  [&s] { return Num(s.gamma, 2); },
+                                  [&s] { return (s.gamma - app::kGammaMin) / (app::kGammaMax - app::kGammaMin); },
+                                  [&s](int dir) {
+                                      float v = std::round(s.gamma * 20.0f + dir) / 20.0f;  // steps of 0.05
+                                      v = std::clamp(v, app::kGammaMin, app::kGammaMax);
+                                      if (v == s.gamma) return;
+                                      // the renderer compares it at each present and remakes its lookup on a change
+                                      std::atomic_ref<float>(s.gamma).store(v);
+                                      g_changed = true;
+                                  }));
+            rows.push_back(Choice("Bullet holes",
+                                  "Bullet holes kept before the oldest go. 512 is the game's own. A change takes "
+                                  "effect at the next level start or load.",
+                                  [] {
+                                      return std::to_string(decals::g_max) +
+                                             (decals::g_max == decals::kDefaultMax ? " (default)" : "");
+                                  },
+                                  [](int dir) {
+                                      uint32_t v = decals::g_max;
+                                      Cycle(v, std::vector<uint32_t>{512, 1024, 2048, 4096}, dir);
+                                      if (v == decals::g_max) return;
+                                      decals::g_max = v;
+                                      g_changed = true;
+                                  }));
+            rows.push_back(Toggle("Blood",
+                                  "Blood splats on walls and the ground near soldiers hit by bullets. Off, none are "
+                                  "made and those already there go.",
+                                  &blood::g_enabled));
+            rows.push_back(Child(Choice("Blood splats",
+                                        "Blood splats kept before the oldest go. A change takes effect at the next "
+                                        "level start or load.",
+                                        [] {
+                                            return std::to_string(blood::g_splats_kept) +
+                                                   (blood::g_splats_kept == blood::kSplatsDefault ? " (default)" : "");
+                                        },
+                                        [](int dir) {
+                                            uint32_t v = blood::g_splats_kept;
+                                            Cycle(v, std::vector<uint32_t>{128, 256, 512}, dir);
+                                            if (v == blood::g_splats_kept) return;
+                                            blood::g_splats_kept = v;
+                                            g_changed = true;
+                                        }),
+                                 [] { return Flag(blood::g_enabled); }));
+            rows.push_back(Pair("Bodies",
+                                "Stay: soldiers killed, friend or foe, stay where they fell, with their guns; the "
+                                "oldest fade out past the limit (max_corpses in settings.toml). Fade: bodies fade "
+                                "away after a few seconds, as on the console.",
+                                &corpses::g_enabled, "Fade", "Stay"));
             break;
-        case 3:
+        case 3:  // Audio
+            rows.push_back(Slider("Master volume", "Everything the game plays: music, effects and speech.",
+                                  [] { return std::to_string(g_volume) + "%"; }, [] { return g_volume / 100.0f; },
+                                  [](int dir) {
+                                      int v = std::clamp(int(g_volume) + dir * 5, 0, 100);
+                                      if (uint32_t(v) == g_volume) return;
+                                      g_volume = uint32_t(v);
+                                      audio::SetVolume(g_volume / 100.0f);
+                                      g_changed = true;
+                                  }));
+            rows.push_back(Choice("Speakers", "Automatic follows the default sound device.",
+                                  [&s] {
+                                      const char* n[] = {"Automatic", "Stereo", "5.1 surround", "Mono"};
+                                      return std::string(n[std::min(s.audio_output, 3u)]);
+                                  },
+                                  [&s](int dir) {
+                                      uint32_t v = uint32_t(std::clamp(int(s.audio_output) + dir, 0, 3));
+                                      if (v == s.audio_output) return;
+                                      s.audio_output = v;
+                                      audio::SetOutputMode(v);
+                                      g_changed = true;
+                                  }));
+            break;
+        case 4:  // Controls
+            rows.push_back(Slider("Mouse sensitivity", "Look speed. The game's own Invert Y option applies.",
+                                  [] { return Num(kbm::Sensitivity(), 2); },
+                                  [] { return std::clamp((kbm::Sensitivity() - 0.1f) / 4.9f, 0.0f, 1.0f); },
+                                  [](int dir) {
+                                      float v = std::round(kbm::Sensitivity() * 20.0f + dir) / 20.0f;  // steps of 0.05
+                                      v = std::clamp(v, 0.1f, 5.0f);
+                                      if (v == kbm::Sensitivity()) return;
+                                      kbm::SetSensitivity(v);
+                                      g_changed = true;
+                                  }));
+            rows.push_back(Slider("Zoom sensitivity",
+                                  "Mouse speed while aiming. 0% slows it as much as the game slows a controller; "
+                                  "100% not at all. Scopes keep the same feel at every zoom level.",
+                                  [] { return std::to_string(int(std::lround(kbm::ZoomSensitivity() * 100))) + "%"; },
+                                  [] { return kbm::ZoomSensitivity(); },
+                                  [](int dir) {
+                                      float v = std::round(kbm::ZoomSensitivity() * 10.0f + dir) / 10.0f;
+                                      v = std::clamp(v, 0.0f, 1.0f);
+                                      if (v == kbm::ZoomSensitivity()) return;
+                                      kbm::SetZoomSensitivity(v);
+                                      g_changed = true;
+                                  }));
+            rows.push_back(Slider("Walk speed",
+                                  "Movement speed while the Walk key is held, as a controller's stick pushed part of "
+                                  "the way. Any direction.",
+                                  [] { return std::to_string(kbm::WalkPercent()) + "%"; },
+                                  [] { return (kbm::WalkPercent() - 10) / 80.0f; },
+                                  [](int dir) {
+                                      int v = std::clamp((int(kbm::WalkPercent()) / 5 + dir) * 5, 10, 90);  // steps of 5%
+                                      if (v == int(kbm::WalkPercent())) return;
+                                      kbm::SetWalkPercent(v);
+                                      g_changed = true;
+                                  }));
+            rows.push_back(Header("Keybinds"));
             for (int i = 0; i < kbm::ActionCount(); i++) {
-                rows.push_back({ActionLabel(kbm::ActionName(i)),
-                                "Enter, then press a key or mouse button for it. Escape keeps the old one.",
-                                [i] {
-                                    if (g_capture == i) return std::string("Press a key...");
-                                    std::string out;
-                                    for (int k : kbm::Keys(i)) out += (out.empty() ? "" : "  /  ") + std::string(kbm::KeyName(k));
-                                    return out.empty() ? std::string("(none)") : out;
-                                },
-                                nullptr, nullptr,
-                                [i] {
-                                    g_captured_key = 0;
-                                    g_capture = i;
-                                }});
+                Row r;
+                r.kind = Kind::Key;
+                r.action = i;
+                r.label = ActionLabel(kbm::ActionName(i));
+                r.help = "Enter or click, then press a key or mouse button for it. Escape keeps the old one.";
+                r.value = [i] {
+                    if (g_capture == i) return std::string("Press a key...");
+                    std::string out;
+                    for (int k : kbm::Keys(i)) out += (out.empty() ? "" : "  /  ") + std::string(kbm::KeyName(k));
+                    return out.empty() ? std::string("(none)") : out;
+                };
+                r.activate = [i] {
+                    g_captured_key = 0;
+                    g_capture = i;
+                };
+                rows.push_back(std::move(r));
             }
-            rows.push_back({"Reset all keys", "Back to the default keys.", [] { return std::string(); }, nullptr,
-                            nullptr,
-                            [] {
-                                kbm::ResetKeys();
-                                g_changed = true;
-                            }});
+            {
+                Row r;
+                r.kind = Kind::Button;
+                r.label = "Reset all keys";
+                r.help = "Back to the default keys.";
+                r.activate = [] {
+                    kbm::ResetKeys();
+                    g_changed = true;
+                };
+                rows.push_back(std::move(r));
+            }
+            break;
+        case 5:  // Experimental
+            rows.push_back(Toggle("Atmosphere",
+                                  "God rays from the sun and distance fog, tuned for each level "
+                                  "(resources\\lighting.toml). Levels with none set look as before.",
+                                  &lighting::g_atmosphere));
+            rows.push_back(Toggle("Dynamic lights",
+                                  "Explosions, muzzle flashes and fires light the walls and floors around them. "
+                                  "Strength per level in resources\\lighting.toml.",
+                                  &lighting::g_lights));
+            rows.push_back(Child(Toggle("Shadows",
+                                        "Things on screen block the dynamic lights: a crate or a soldier between a "
+                                        "flash and the wall behind it leaves a shadow (contact shadows, from the "
+                                        "depth of the scene).",
+                                        &lighting::g_shadows),
+                                 [] { return Flag(lighting::g_lights); }));
+            rows.push_back(Toggle("Ambient occlusion",
+                                  "Shade in corners, creases and on the ground under things, from the depth of the "
+                                  "scene (SSAO). Strength per level in resources\\lighting.toml.",
+                                  &lighting::g_ssao));
             break;
     }
     return rows;
 }
 
-// rows that fit between the tabs and the note at the bottom; the drawing sets it, the input keeps the focus in it
-int g_visible_rows = 6;
+// the first option that takes the focus at or after from (dir 1), or at or before it (dir -1); -1 for none
+int Focus(const std::vector<Row>& rows, int from, int dir) {
+    for (int i = from; i >= 0 && i < int(rows.size()); i += dir)
+        if (Focusable(rows[size_t(i)])) return i;
+    return -1;
+}
+
+enum Drag { kDragNone, kDragSlider, kDragThumb };
+int g_drag = kDragNone;
+
+void SetCategory(int cat) {
+    g_cat = std::clamp(cat, 0, kCategoryCount - 1);
+    g_row = std::max(Focus(Rows(g_cat), 0, 1), 0);
+    g_scroll = g_shown = 0;
+    g_drag = kDragNone;
+}
+
+// the page opens on the first category, its focus there
+void Reset() {
+    g_open = true;
+    g_in_list = false;
+    SetCategory(0);
+    g_changed = false;
+}
 
 void Close() {
     g_open = false;
     g_capture = -1;
+    g_drag = kDragNone;
     if (g_changed) {
         g_changed = false;
         SaveAll();
@@ -724,7 +781,9 @@ void Close() {
 
 // ---- input ----
 
-enum Button : uint32_t { kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kAccept = 16, kBack = 32, kStart = 64 };
+enum Button : uint32_t {
+    kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kAccept = 16, kBack = 32, kStart = 64, kPrevCat = 128, kNextCat = 256
+};
 
 uint32_t Buttons(const input::Pad& pad) {
     uint32_t m = 0;
@@ -735,6 +794,8 @@ uint32_t Buttons(const input::Pad& pad) {
     if (pad.buttons & 0x10) m |= kStart;
     if (pad.analog[0] > 0x40) m |= kAccept;
     if (pad.analog[1] > 0x40) m |= kBack;
+    if (pad.analog[6] > 0x40) m |= kPrevCat;  // the triggers
+    if (pad.analog[7] > 0x40) m |= kNextCat;
     if (pad.ly > 20000) m |= kUp;
     if (pad.ly < -20000) m |= kDown;
     if (pad.lx < -20000) m |= kLeft;
@@ -742,7 +803,7 @@ uint32_t Buttons(const input::Pad& pad) {
     return m;
 }
 
-// the page also takes the arrows, Enter, Escape and Backspace themselves, whatever they are bound to
+// the page also takes the arrows, Enter, Escape, Backspace, Q and E themselves, whatever they are bound to
 uint32_t Keys() {
     HWND hwnd = static_cast<HWND>(app::Window());
     if (!hwnd || GetForegroundWindow() != hwnd) return 0;
@@ -755,6 +816,8 @@ uint32_t Keys() {
     if (down(VK_RETURN)) m |= kAccept;
     if (down(VK_BACK)) m |= kBack;
     if (down(VK_ESCAPE)) m |= kStart;
+    if (down('Q')) m |= kPrevCat;
+    if (down('E')) m |= kNextCat;
     return m;
 }
 
@@ -792,45 +855,78 @@ void Swallow() {
     for (auto& t : g_repeat) t = Clock::now() + std::chrono::hours(1);
 }
 
+// the keyboard and the controller. In the categories: up and down choose one, right or Enter go into its options,
+// Back closes. In the options: up and down browse, left and right change, Enter acts, Back returns to the
+// categories. Anywhere: Escape (Start) closes, Q and E (the triggers) change the category
 void PageInput(uint32_t pressed) {
-    std::vector<Row> rows = Rows(g_tab);
-    int n = int(rows.size());
-    if (pressed & (kBack | kStart)) {
+    if (pressed & kStart) {
         Close();
         return;
     }
-    if (g_row < 0) {
-        if (pressed & kLeft) g_tab = (g_tab + kTabCount - 1) % kTabCount, g_scroll = 0;
-        if (pressed & kRight) g_tab = (g_tab + 1) % kTabCount, g_scroll = 0;
-        if (pressed & (kDown | kAccept)) g_row = 0;
+    if (pressed & (kPrevCat | kNextCat)) {
+        SetCategory(g_cat + ((pressed & kNextCat) ? 1 : -1));
+        g_follow = true;
         return;
     }
-    if (pressed & kUp) g_row--;
-    if (pressed & kDown) g_row = std::min(g_row + 1, n - 1);
-    if (g_row < 0) return;
-    g_row = std::min(g_row, n - 1);
+    std::vector<Row> rows = Rows(g_cat);
+    if (!g_in_list) {
+        if (pressed & kBack) {
+            Close();
+            return;
+        }
+        if (pressed & kUp) SetCategory(g_cat - 1);
+        if (pressed & kDown) SetCategory(g_cat + 1);
+        if ((pressed & (kRight | kAccept)) && Focus(Rows(g_cat), 0, 1) >= 0) {
+            g_in_list = true;
+            g_row = Focus(Rows(g_cat), 0, 1);
+            g_follow = true;
+        }
+        return;
+    }
+    if (pressed & kBack) {
+        g_in_list = false;
+        return;
+    }
+    if (g_row < 0 || g_row >= int(rows.size()) || !Focusable(rows[size_t(g_row)])) g_row = Focus(rows, 0, 1);
+    if (g_row < 0) {
+        g_in_list = false;
+        return;
+    }
+    if (pressed & kUp) {
+        int r = Focus(rows, g_row - 1, -1);
+        if (r >= 0) g_row = r;
+        g_follow = true;
+    }
+    if (pressed & kDown) {
+        int r = Focus(rows, g_row + 1, 1);
+        if (r >= 0) g_row = r;
+        g_follow = true;
+    }
     Row& r = rows[size_t(g_row)];
-    if ((pressed & kLeft) && r.change) r.change(-1);
+    if (pressed & kLeft) {
+        if (r.change) r.change(-1);
+        else g_in_list = false;  // a key or a button: left goes back to the categories
+    }
     if ((pressed & kRight) && r.change) r.change(+1);
     if (pressed & kAccept) {
         if (r.activate) r.activate();
         else if (r.change) r.change(+1);
     }
-    g_scroll = std::clamp(g_scroll, g_row - g_visible_rows + 1, g_row);
 }
 
 // ---- the mouse ----
 
 // what the page and the quit question drew where, for the pointer (render thread, under g_lock)
-enum HitKind { kHitTab, kHitRow, kHitLess, kHitMore, kHitBar, kHitSelect, kHitBack, kHitScrollUp, kHitScrollDown,
-               kHitYes, kHitNo };
+enum HitKind { kHitCat, kHitRow, kHitLess, kHitMore, kHitBar, kHitToggle, kHitThumb, kHitTrack, kHitYes, kHitNo };
 struct Hit {
     ImVec2 a, b;
     HitKind kind;
     int index = 0;
+    float t0 = 0, t1 = 0;  // a slider's track ends
     bool Contains(float x, float y) const { return x >= a.x && x < b.x && y >= a.y && y < b.y; }
 };
 std::vector<Hit> g_hits;
+int g_hover_cat = -1;  // the category under the pointer, -1 none
 
 const Hit* HitAt(float x, float y) {
     const Hit* found = nullptr;
@@ -870,7 +966,14 @@ ImVec2 ShellPoint(const Frame& f, float x, float y) {
 
 ImU32 Rgba(int r, int g, int b, int a = 255) { return IM_COL32(r, g, b, a); }
 const ImU32 kGold = Rgba(206, 170, 96), kGoldDim = Rgba(120, 98, 56), kWhite = Rgba(244, 240, 228),
-            kGrey = Rgba(150, 146, 136), kInk = Rgba(40, 32, 22);
+            kGrey = Rgba(150, 146, 136), kInk = Rgba(40, 32, 22), kCream = Rgba(226, 216, 194),
+            kMuted = Rgba(176, 166, 146);
+
+// a colour at a share of its alpha
+ImU32 Fade(ImU32 c, float k) {
+    uint32_t a = (c >> IM_COL32_A_SHIFT) & 0xFF;
+    return (c & ~IM_COL32_A_MASK) | (uint32_t(std::lround(a * std::clamp(k, 0.0f, 1.0f))) << IM_COL32_A_SHIFT);
+}
 
 ImVec2 TextSize(float size, const char* text) {
     ImFont* font = g_font ? g_font : ImGui::GetFont();
@@ -928,134 +1031,390 @@ void DrawEntry(ImDrawList* dl, const Frame& f, bool selected) {
     }
 }
 
-void DrawPage(ImDrawList* dl, const Frame& f) {
-    std::vector<Row> rows = Rows(g_tab);
-    g_hits.clear();
-    float u = f.h / 448.0f;  // one shell unit
-    dl->AddRectFilled({f.x, f.y}, {f.x + f.w, f.y + f.h}, Rgba(0, 0, 0, 205));
-    float pw = std::min(f.w * 0.86f, f.h * 1.25f), ph = f.h * 0.84f;
-    ImVec2 p0{f.x + (f.w - pw) / 2, f.y + (f.h - ph) / 2}, p1{p0.x + pw, p0.y + ph};
-    dl->AddRectFilledMultiColor(p0, p1, Rgba(24, 24, 20, 250), Rgba(24, 24, 20, 250), Rgba(10, 10, 8, 250),
-                                Rgba(10, 10, 8, 250));
-    dl->AddRect(p0, p1, kGold, 0, 0, 2.5f * u);
-    dl->AddRect({p0.x + 5 * u, p0.y + 5 * u}, {p1.x - 5 * u, p1.y - 5 * u}, kGoldDim, 0, 0, 1.0f * u);
-    float pad = 24 * u;
+// ---- the panel's art ----
+// resources\menu\panel.png, decoded once and scaled (Fant) on a worker thread to the size it is drawn at, given to
+// the renderer as UI image kPanelImage. Until it is there, or without it, the page draws a plain panel instead
 
-    // title
-    TextC(dl, 32 * u, {(p0.x + p1.x) / 2, p0.y + 30 * u}, kWhite, "PC Options");
+constexpr float kPanelW = 2400, kPanelH = 1600;  // the art's size: the units of everything on the page
+constexpr float kPanelHeight = 0.74f;            // of the window's height (at most 92% of its width)
+// the art's zones (left, top, right, bottom)
+constexpr float kCatZone[4] = {40, 210, 573, 1220};     // the categories
+constexpr float kListZone[4] = {602, 192, 2369, 1348};  // the options
+constexpr float kDescZone[4] = {608, 1376, 2364, 1563}; // the focused option's description
+constexpr float kVerZone[4] = {107, 60, 494, 161};      // the version
+constexpr int kPanelImage = 0;
 
-    // tabs
-    float ty = p0.y + 70 * u, tw = (pw - 2 * pad) / kTabCount;
-    bool on_tabs = g_row < 0;
-    dl->AddLine({p0.x + pad, ty + 18 * u}, {p1.x - pad, ty + 18 * u}, kGoldDim, 1.0f * u);
-    for (int i = 0; i < kTabCount; i++) {
-        ImVec2 c{p0.x + pad + tw * (i + 0.5f), ty};
-        bool sel = i == g_tab;
-        if (sel) {
-            ImVec2 s = TextSize(19 * u, kTabs[i]);
-            if (on_tabs) dl->AddRectFilled({c.x - tw / 2 + 4 * u, ty - 15 * u}, {c.x + tw / 2 - 4 * u, ty + 16 * u},
-                                           Rgba(206, 170, 96, 48), 3 * u);
-            dl->AddRectFilled({c.x - s.x / 2 - 6 * u, ty + 16 * u}, {c.x + s.x / 2 + 6 * u, ty + 19.5f * u}, kGold);
-            if (on_tabs) {
-                Arrow(dl, {c.x - s.x / 2 - 16 * u, c.y}, 5 * u, -1, kGold);
-                Arrow(dl, {c.x + s.x / 2 + 16 * u, c.y}, 5 * u, 1, kGold);
-            }
-        }
-        TextC(dl, 19 * u, c, sel ? kWhite : kGrey, kTabs[i]);
-        g_hits.push_back({{c.x - tw / 2, ty - 16 * u}, {c.x + tw / 2, ty + 20 * u}, kHitTab, i});
+struct Art {
+    std::mutex m;                  // px, w, h: the worker's
+    std::vector<uint8_t> px;       // the PNG as BGRA
+    uint32_t w = 0, h = 0;
+    std::atomic<bool> busy{false};
+    std::atomic<bool> missing{false};  // no file or unreadable: plain panel
+    uint32_t asked_w = 0, asked_h = 0; // the size last sent for (render thread)
+} g_art;
+
+fs::path ResourceDir() {
+    std::error_code ec;
+    fs::path p = app::ExeDir();
+    for (int i = 0; i <= 5 && !p.empty(); i++, p = p.parent_path()) {
+        if (fs::is_directory(p / "resources", ec)) return p / "resources";
+        if (p == p.parent_path()) break;
     }
+    return {};
+}
 
-    // rows
-    float ry = ty + 40 * u, rh = 26 * u;
-    float hy = p1.y - 62 * u;  // the note's top; its line is 8 above, and the rows end 6 above that
-    float rows_end = hy - 14 * u;
-    g_visible_rows = std::max(int((rows_end - ry) / rh), 1);
-    int kVisibleRows = g_visible_rows;
-    g_scroll = std::clamp(g_scroll, std::max(g_row, 0) - kVisibleRows + 1, std::max(g_row, 0));
-    dl->PushClipRect({p0.x, ry - 2 * u}, {p1.x, rows_end}, true);
-    float vx = p1.x - pad;  // values end here
-    int first = std::clamp(g_scroll, 0, std::max(int(rows.size()) - kVisibleRows, 0));
-    int last = std::min(first + kVisibleRows, int(rows.size()));
-    for (int i = first; i < last; i++) {
+// WIC: a source as BGRA at w x h (scaled with the Fant filter when it differs); empty on a failure
+std::vector<uint8_t> Pixels(IWICImagingFactory* wic, IWICBitmapSource* src, uint32_t w, uint32_t h) {
+    UINT sw = 0, sh = 0;
+    if (FAILED(src->GetSize(&sw, &sh)) || !sw || !sh) return {};
+    ComPtr<IWICBitmapSource> from = src;
+    if (sw != w || sh != h) {
+        ComPtr<IWICBitmapScaler> scaler;
+        if (FAILED(wic->CreateBitmapScaler(&scaler)) ||
+            FAILED(scaler->Initialize(src, w, h, WICBitmapInterpolationModeFant)))
+            return {};
+        from = scaler;
+    }
+    ComPtr<IWICFormatConverter> conv;
+    if (FAILED(wic->CreateFormatConverter(&conv)) ||
+        FAILED(conv->Initialize(from.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0,
+                                WICBitmapPaletteTypeCustom)))
+        return {};
+    std::vector<uint8_t> px(size_t(w) * h * 4);
+    if (FAILED(conv->CopyPixels(nullptr, w * 4, UINT(px.size()), px.data()))) return {};
+    return px;
+}
+
+// worker thread: the art at w x h to the renderer
+void MakeArt(uint32_t w, uint32_t h) {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    ComPtr<IWICImagingFactory> wic;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) {
+        g_art.missing = true;
+        return;
+    }
+    std::lock_guard lock(g_art.m);
+    if (g_art.px.empty()) {
+        fs::path file = ResourceDir() / "menu" / "panel.png";
+        ComPtr<IWICBitmapDecoder> decoder;
+        ComPtr<IWICBitmapFrameDecode> frame;
+        UINT fw = 0, fh = 0;
+        if (ResourceDir().empty() ||
+            FAILED(wic->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand,
+                                                  &decoder)) ||
+            FAILED(decoder->GetFrame(0, &frame)) || FAILED(frame->GetSize(&fw, &fh)) || !fw || !fh) {
+            LOGR("pc menu: no panel art (%s), a plain panel instead", file.string().c_str());
+            g_art.missing = true;
+            return;
+        }
+        g_art.px = Pixels(wic.Get(), frame.Get(), fw, fh);
+        g_art.w = fw;
+        g_art.h = fh;
+        if (g_art.px.empty()) {
+            LOGR("pc menu: %s could not be read, a plain panel instead", file.string().c_str());
+            g_art.missing = true;
+            return;
+        }
+        LOGR("pc menu: panel art %ux%u", fw, fh);
+    }
+    std::vector<uint8_t> px;
+    if (w == g_art.w && h == g_art.h) {
+        px = g_art.px;
+    } else {
+        ComPtr<IWICBitmap> bmp;
+        if (SUCCEEDED(wic->CreateBitmapFromMemory(g_art.w, g_art.h, GUID_WICPixelFormat32bppBGRA, g_art.w * 4,
+                                                  UINT(g_art.px.size()), g_art.px.data(), &bmp)))
+            px = Pixels(wic.Get(), bmp.Get(), w, h);
+    }
+    if (!px.empty()) app::SetUiImage(kPanelImage, std::move(px), w, h);
+}
+
+// render thread: the art at the size the panel is drawn at, asked for again when that changes
+void* PanelArt(uint32_t w, uint32_t h) {
+    if (g_art.missing) return nullptr;
+    if ((w != g_art.asked_w || h != g_art.asked_h) && w && h && !g_art.busy.exchange(true)) {
+        g_art.asked_w = w;
+        g_art.asked_h = h;
+        std::thread([w, h] {
+            MakeArt(w, h);
+            g_art.busy = false;
+        }).detach();
+    }
+    return app::UiImage(kPanelImage);
+}
+
+// the panel in the window: panel units to pixels
+struct Panel {
+    float s = 1;  // pixels a unit
+    ImVec2 o;     // the top left
+    ImVec2 P(float x, float y) const { return {o.x + x * s, o.y + y * s}; }
+    float operator()(float v) const { return v * s; }
+};
+
+Panel PanelLayout() {
+    ImVec2 d = ImGui::GetIO().DisplaySize;
+    Panel p;
+    p.s = std::min(d.y * kPanelHeight / kPanelH, d.x * 0.92f / kPanelW);
+    float w = std::round(kPanelW * p.s), h = std::round(kPanelH * p.s);
+    p.s = h / kPanelH;
+    p.o = {std::floor((d.x - w) / 2), std::floor((d.y - h) / 2)};
+    return p;
+}
+
+// the options' layout, in panel units
+constexpr float kRowH = 86, kHeaderH = 104;
+constexpr float kListPad = 18;   // above the first row and below the last
+constexpr float kRowLeft = 26;   // the rows' left, from the zone's
+constexpr float kRowRight = 64;  // their right, from the zone's: the scroll bar is in it
+constexpr float kChildIndent = 64;
+constexpr float kControlW = 620; // the controls' column, at the rows' right
+constexpr float kLabelSize = 42, kValueSize = 40;
+
+float RowHeight(const Row& r) { return r.kind == Kind::Header ? kHeaderH : kRowH; }
+
+std::map<int, float> g_switch;  // each switch's knob, 0 off to 1 on, eased (key: category * 1000 + row)
+float g_scroll_max = 0;         // the drawn list's: most scroll, in units
+float g_track[2] = {0, 0};      // the scroll bar's track in the window, top and bottom
+float g_thumb_h = 0;            //   and its thumb's height
+float g_grab = 0;               // a dragged thumb: the pointer below its top
+
+void DrawPanel(ImDrawList* dl, const Panel& p) {
+    ImVec2 a = p.P(0, 0), b = p.P(kPanelW, kPanelH);
+    if (void* art = PanelArt(uint32_t(std::lround(kPanelW * p.s)), uint32_t(std::lround(kPanelH * p.s)))) {
+        dl->AddImage(art, a, b);
+        return;
+    }
+    // no art: the same zones, plainly
+    dl->AddRectFilled(a, b, Rgba(14, 12, 10, 250));
+    auto zone = [&](const float* z, float grow) {
+        dl->AddRectFilled(p.P(z[0] - grow, z[1] - grow), p.P(z[2] + grow, z[3] + grow), Rgba(62, 50, 38, 250));
+    };
+    float cats[4] = {kCatZone[0], kVerZone[1] - 10, kCatZone[2], kPanelH - 30};
+    zone(cats, 0);
+    float title[4] = {kListZone[0], 30, kListZone[2], kListZone[1] - 24};
+    zone(title, 0);
+    zone(kListZone, 0);
+    zone(kDescZone, 0);
+    TextC(dl, p(84), p.P((title[0] + title[2]) / 2, (title[1] + title[3]) / 2), Rgba(20, 16, 12), "PC OPTIONS");
+}
+
+void DrawCategories(ImDrawList* dl, const Panel& p) {
+    const float* z = kCatZone;
+    float pulse = 0.7f + 0.3f * std::sin(float(ImGui::GetTime()) * 4.0f);
+    for (int i = 0; i < kCategoryCount; i++) {
+        float y0 = z[1] + 30 + i * 128.0f, y1 = y0 + 108;
+        ImVec2 a = p.P(z[0] + 16, y0), b = p.P(z[2] - 16, y1);
+        bool sel = i == g_cat, hover = i == g_hover_cat;
+        if (sel) {
+            dl->AddRectFilledMultiColor(a, b, Rgba(206, 170, 96, 90), Rgba(206, 170, 96, 14), Rgba(206, 170, 96, 14),
+                                        Rgba(206, 170, 96, 90));
+            dl->AddRectFilled(a, {a.x + p(10), b.y}, kGold);
+            if (!g_in_list) dl->AddRect(a, b, Fade(kGold, pulse), p(6), 0, p(3));
+        } else if (hover) {
+            dl->AddRectFilled(a, b, Rgba(206, 170, 96, 34));
+        }
+        float size = p(58);
+        ImVec2 ts = TextSize(size, kCategories[i]);
+        Text(dl, size, {a.x + p(44), (a.y + b.y - ts.y) / 2}, sel ? kWhite : hover ? kCream : kMuted, kCategories[i]);
+        g_hits.push_back({a, b, kHitCat, i});
+    }
+}
+
+// a switch centred on c; t: its knob, 0 off to 1 on
+void DrawSwitch(ImDrawList* dl, const Panel& p, ImVec2 c, float t, bool focus, float alpha) {
+    float w = p(118), h = p(52), r = h / 2;
+    ImVec2 a{c.x - w / 2, c.y - h / 2}, b{c.x + w / 2, c.y + h / 2};
+    ImU32 off = Rgba(30, 25, 20), on = kGold;
+    auto mix = [](ImU32 x, ImU32 y, float k) {
+        ImVec4 u = ImGui::ColorConvertU32ToFloat4(x), v = ImGui::ColorConvertU32ToFloat4(y);
+        return ImGui::ColorConvertFloat4ToU32({u.x + (v.x - u.x) * k, u.y + (v.y - u.y) * k, u.z + (v.z - u.z) * k,
+                                               u.w + (v.w - u.w) * k});
+    };
+    dl->AddRectFilled(a, b, Fade(mix(off, on, t), alpha), r);
+    dl->AddRect(a, b, Fade(focus ? kCream : kGoldDim, alpha), r, 0, p(3));
+    float kx = a.x + r + (w - 2 * r) * t;
+    dl->AddCircleFilled({kx, c.y + p(2)}, r - p(7), Fade(Rgba(0, 0, 0, 90), alpha));  // shadow
+    dl->AddCircleFilled({kx, c.y}, r - p(8), Fade(focus ? kWhite : kCream, alpha));
+    const char* text = t > 0.5f ? "On" : "Off";
+    ImVec2 ts = TextSize(p(kValueSize), text);
+    Text(dl, p(kValueSize), {b.x + p(22), c.y - ts.y / 2}, Fade(focus ? kWhite : kMuted, alpha), text);
+}
+
+void DrawList(ImDrawList* dl, const Panel& p, const std::vector<Row>& rows) {
+    const float* z = kListZone;
+    float view = (z[3] - z[1]) - 2 * kListPad;  // the rows' visible height
+    float total = 0;
+    for (const Row& r : rows) total += RowHeight(r);
+    g_scroll_max = std::max(total - view, 0.0f);
+    // the focused row into view, with a header right above it
+    if (g_follow && g_in_list && g_row >= 0 && g_row < int(rows.size())) {
+        float top = 0;
+        for (int i = 0; i < g_row; i++) top += RowHeight(rows[size_t(i)]);
+        float bottom = top + RowHeight(rows[size_t(g_row)]);
+        if (g_row > 0 && rows[size_t(g_row - 1)].kind == Kind::Header) top -= kHeaderH;
+        if (top < g_scroll) g_scroll = top;
+        if (bottom > g_scroll + view) g_scroll = bottom - view;
+    }
+    g_follow = false;
+    g_scroll = std::clamp(g_scroll, 0.0f, g_scroll_max);
+    float k = std::min(1.0f, ImGui::GetIO().DeltaTime * 16.0f);
+    g_shown += (g_scroll - g_shown) * k;
+    if (std::abs(g_scroll - g_shown) < 0.5f) g_shown = g_scroll;
+
+    float clip0 = z[1] + 6, clip1 = z[3] - 6;
+    dl->PushClipRect(p.P(z[0], clip0), p.P(z[2], clip1), true);
+    float x0 = z[0] + kRowLeft, x1 = z[2] - kRowRight;
+    float cx1 = x1 - 24, cx0 = cx1 - kControlW;  // the controls' column
+    float y = z[1] + kListPad - g_shown;
+    float pulse = 0.75f + 0.25f * std::sin(float(ImGui::GetTime()) * 5.0f);
+    for (int i = 0; i < int(rows.size()); i++) {
         const Row& r = rows[size_t(i)];
-        float y = ry + (i - first) * rh;
-        bool focus = i == g_row;
+        float h = RowHeight(r), y0 = y, y1 = y + h - 6;
+        y += h;
+        if (y1 < clip0 || y0 > clip1) continue;
+        float cy = (y0 + y1) / 2;
+        ImVec2 a = p.P(x0, y0), b = p.P(x1, y1);
+        // hits only where the row shows
+        ImVec2 ha{a.x, std::max(a.y, p.P(0, clip0).y)}, hb{b.x, std::min(b.y, p.P(0, clip1).y)};
+        if (r.kind == Kind::Header) {
+            float size = p(40);
+            ImVec2 ts = TextSize(size, r.label.c_str());
+            ImVec2 at = p.P(x0 + 20, y1 - 24);
+            Text(dl, size, {at.x, at.y - ts.y}, kGold, r.label.c_str());
+            dl->AddRectFilled(p.P(x0 + 20, y1 - 14), p.P(x1, y1 - 10), kGoldDim);
+            continue;
+        }
+        bool focus = g_in_list && i == g_row;
+        float alpha = r.active && !r.active() ? 0.42f : 1.0f;
         if (focus) {
-            dl->AddRectFilledMultiColor({p0.x + pad - 8 * u, y}, {p1.x - pad + 8 * u, y + rh - 3 * u},
-                                        Rgba(206, 170, 96, 70), Rgba(206, 170, 96, 18), Rgba(206, 170, 96, 18),
-                                        Rgba(206, 170, 96, 70));
-            dl->AddRectFilled({p0.x + pad - 8 * u, y}, {p0.x + pad - 5 * u, y + rh - 3 * u}, kGold);
+            dl->AddRectFilledMultiColor(a, b, Rgba(206, 170, 96, 74), Rgba(206, 170, 96, 16), Rgba(206, 170, 96, 16),
+                                        Rgba(206, 170, 96, 74));
+            dl->AddRectFilled(a, {a.x + p(8), b.y}, kGold);
         }
-        float cy = y + (rh - 3 * u) / 2, size = 17 * u;
-        g_hits.push_back({{p0.x + pad - 8 * u, y}, {p1.x - pad + 8 * u, y + rh - 3 * u}, kHitRow, i});
+        g_hits.push_back({ha, hb, kHitRow, i});
+        // the label, a child's indented under a corner line
+        float lx = x0 + 34;
+        if (r.child) {
+            float gx = lx + 14;
+            dl->AddRectFilled(p.P(gx, y0 - 2), p.P(gx + 3, cy), Fade(kGoldDim, alpha));
+            dl->AddRectFilled(p.P(gx, cy - 1.5f), p.P(gx + 32, cy + 1.5f), Fade(kGoldDim, alpha));
+            lx += kChildIndent;
+        }
+        float size = p(kLabelSize);
         ImVec2 ls = TextSize(size, r.label.c_str());
-        Text(dl, size, {p0.x + pad + (4 + r.indent) * u, cy - ls.y / 2}, focus ? kWhite : Rgba(206, 200, 186), r.label.c_str());
-        std::string v = r.value ? r.value() : std::string();
-        ImVec2 vs = TextSize(size, v.c_str());
-        float right = vx - (r.change ? 16 * u : 0);
-        if (r.fill) {  // slider: a bar left of the number
-            float bw = 120 * u, bx1 = right - 52 * u, bx0 = bx1 - bw;
-            dl->AddRectFilled({bx0, cy - 3 * u}, {bx1, cy + 3 * u}, Rgba(60, 56, 48));
-            dl->AddRectFilled({bx0, cy - 3 * u}, {bx0 + bw * r.fill(), cy + 3 * u}, focus ? kGold : kGoldDim);
-            dl->AddCircleFilled({bx0 + bw * r.fill(), cy}, 5 * u, focus ? kWhite : kGrey);
-            g_hits.push_back({{bx0, y}, {bx1, y + rh - 3 * u}, kHitBar, i});
-        }
-        bool capturing = g_tab == 3 && g_capture == i;
-        Text(dl, size, {right - vs.x, cy - vs.y / 2}, capturing ? kGold : focus ? kWhite : kGrey, v.c_str());
-        if (focus && r.change) {
-            float lx = right - vs.x - (r.fill ? 186 * u : 12 * u);
-            Arrow(dl, {lx, cy}, 4.5f * u, -1, kGold);
-            Arrow(dl, {vx - 4 * u, cy}, 4.5f * u, 1, kGold);
-            g_hits.push_back({{lx - 10 * u, y}, {lx + 8 * u, y + rh - 3 * u}, kHitLess, i});
-            g_hits.push_back({{vx - 12 * u, y}, {vx + 8 * u, y + rh - 3 * u}, kHitMore, i});
+        ImVec2 lc = p.P(lx, cy);
+        Text(dl, size, {lc.x, lc.y - ls.y / 2}, Fade(focus ? kWhite : kCream, alpha), r.label.c_str());
+
+        float vsize = p(kValueSize);
+        ImVec2 c0 = p.P(cx0, cy), c1 = p.P(cx1, cy), cc = p.P((cx0 + cx1) / 2, cy);
+        switch (r.kind) {
+            case Kind::Toggle: {
+                bool on = r.on();
+                float& t = g_switch.try_emplace(g_cat * 1000 + i, on ? 1.0f : 0.0f).first->second;
+                t += ((on ? 1.0f : 0.0f) - t) * std::min(1.0f, ImGui::GetIO().DeltaTime * 18.0f);
+                if (std::abs(t - (on ? 1.0f : 0.0f)) < 0.01f) t = on ? 1.0f : 0.0f;
+                ImVec2 sc{cc.x - p(40), cc.y};
+                DrawSwitch(dl, p, sc, t, focus, alpha);
+                g_hits.push_back({{sc.x - p(80), ha.y}, {sc.x + p(150), hb.y}, kHitToggle, i});
+                break;
+            }
+            case Kind::Slider: {
+                float t0 = cx0 + 24, t1 = cx1 - 150;
+                float f = std::clamp(r.fill(), 0.0f, 1.0f);
+                ImVec2 ta = p.P(t0, cy - 6), tb = p.P(t1, cy + 6);
+                dl->AddRectFilled(ta, tb, Fade(Rgba(24, 20, 16), alpha), p(6));
+                ImVec2 fb = p.P(t0 + (t1 - t0) * f, cy + 6);
+                dl->AddRectFilled(ta, fb, Fade(focus ? kGold : kGoldDim, alpha), p(6));
+                ImVec2 kc = p.P(t0 + (t1 - t0) * f, cy);
+                bool held = g_drag == kDragSlider && focus;
+                dl->AddCircleFilled({kc.x, kc.y + p(2)}, p(20), Fade(Rgba(0, 0, 0, 90), alpha));
+                dl->AddCircleFilled(kc, p(held ? 22 : 19), Fade(focus ? kWhite : kCream, alpha));
+                if (focus) dl->AddCircle(kc, p(held ? 22 : 19), kGold, 0, p(3));
+                std::string v = r.value();
+                ImVec2 vs = TextSize(vsize, v.c_str());
+                Text(dl, vsize, {c1.x - vs.x, c1.y - vs.y / 2}, Fade(focus ? kWhite : kMuted, alpha),
+                     v.c_str());
+                Hit hit{{p.P(t0 - 30, 0).x, ha.y}, {p.P(t1 + 30, 0).x, hb.y}, kHitBar, i};
+                hit.t0 = p.P(t0, 0).x;
+                hit.t1 = p.P(t1, 0).x;
+                g_hits.push_back(hit);
+                break;
+            }
+            case Kind::Choice: {
+                std::string v = r.value();
+                ImU32 ac = Fade(focus ? kGold : kGoldDim, alpha);
+                Arrow(dl, p.P(cx0 + 30, cy), p(15), -1, ac);
+                Arrow(dl, p.P(cx1 - 30, cy), p(15), 1, ac);
+                TextC(dl, vsize, cc, Fade(focus ? kWhite : kMuted, alpha), v.c_str());
+                g_hits.push_back({{c0.x, ha.y}, {p.P(cx0 + 90, 0).x, hb.y}, kHitLess, i});
+                g_hits.push_back({{p.P(cx1 - 90, 0).x, ha.y}, {c1.x, hb.y}, kHitMore, i});
+                break;
+            }
+            case Kind::Key: {
+                std::string v = r.value();
+                bool capturing = g_capture == r.action;
+                ImVec2 vs = TextSize(vsize, v.c_str());
+                ImVec2 ka{cc.x - std::max(vs.x / 2 + p(26), p(120)), cc.y - p(30)};
+                ImVec2 kb{cc.x + std::max(vs.x / 2 + p(26), p(120)), cc.y + p(30)};
+                dl->AddRectFilled(ka, kb, Rgba(24, 20, 16, capturing ? 230 : 160), p(8));
+                dl->AddRect(ka, kb, capturing ? Fade(kGold, pulse) : focus ? kCream : kGoldDim, p(8), 0, p(3));
+                TextC(dl, vsize, cc, capturing ? kGold : focus ? kWhite : kMuted, v.c_str());
+                break;
+            }
+            case Kind::Button: {
+                const char* t = "Reset";
+                ImVec2 ka{cc.x - p(120), cc.y - p(30)}, kb{cc.x + p(120), cc.y + p(30)};
+                dl->AddRectFilled(ka, kb, focus ? Rgba(206, 170, 96, 70) : Rgba(24, 20, 16, 160), p(8));
+                dl->AddRect(ka, kb, focus ? kGold : kGoldDim, p(8), 0, p(3));
+                TextC(dl, vsize, cc, focus ? kWhite : kMuted, t);
+                break;
+            }
+            default:
+                break;
         }
     }
     dl->PopClipRect();
-    if (first > 0) {
-        Arrow(dl, {(p0.x + p1.x) / 2, ry - 6 * u}, 4 * u, -2, kGoldDim);
-        g_hits.push_back({{(p0.x + p1.x) / 2 - 20 * u, ry - 12 * u}, {(p0.x + p1.x) / 2 + 20 * u, ry - 1 * u}, kHitScrollUp});
-    }
-    if (last < int(rows.size())) {
-        Arrow(dl, {(p0.x + p1.x) / 2, rows_end - 1 * u}, 4 * u, 2, kGoldDim);
-        g_hits.push_back({{(p0.x + p1.x) / 2 - 20 * u, rows_end - 6 * u}, {(p0.x + p1.x) / 2 + 20 * u, rows_end + 5 * u},
-                          kHitScrollDown});
-    }
 
-    // the focused row's note
-    dl->AddLine({p0.x + pad, hy - 8 * u}, {p1.x - pad, hy - 8 * u}, kGoldDim, 1.0f * u);
-    const char* help = g_row < 0 ? "Left and right choose a page. Changes apply at once and are saved to "
-                                   "settings.toml when you leave."
-                                 : rows[size_t(std::min(g_row, int(rows.size()) - 1))].help.c_str();
-    dl->AddText(g_font ? g_font : ImGui::GetFont(), 14 * u, {p0.x + pad, hy}, Rgba(176, 170, 156), help, nullptr,
-                pw - 2 * pad);
+    // the scroll bar, when the list is longer than its zone
+    g_thumb_h = 0;
+    if (g_scroll_max > 0) {
+        float bx0 = z[2] - 40, bx1 = z[2] - 20, by0 = z[1] + kListPad, by1 = z[3] - kListPad;
+        ImVec2 ta = p.P(bx0, by0), tb = p.P(bx1, by1);
+        dl->AddRectFilled(ta, tb, Rgba(24, 20, 16, 200), p(10));
+        float th = std::max((tb.y - ta.y) * view / total, p(70));
+        float ty = ta.y + (tb.y - ta.y - th) * (g_shown / g_scroll_max);
+        bool held = g_drag == kDragThumb;
+        dl->AddRectFilled({ta.x, ty}, {tb.x, ty + th}, held ? kGold : Rgba(206, 170, 96, 170), p(10));
+        g_track[0] = ta.y;
+        g_track[1] = tb.y;
+        g_thumb_h = th;
+        g_hits.push_back({{ta.x - p(10), ta.y}, {tb.x + p(10), tb.y}, kHitTrack});
+        g_hits.push_back({{ta.x - p(10), ty}, {tb.x + p(10), ty + th}, kHitThumb});
+    }
+}
 
-    // the buttons, as the game's menus show them
-    float fy = p1.y - 20 * u, fs = 15 * u, x = p0.x + pad;
-    auto hint = [&](int arrows, const char* key, const char* what, HitKind kind = kHitRow) {
-        float x0 = x;
-        if (arrows == 1) {
-            Arrow(dl, {x + 5 * u, fy - 4 * u}, 4 * u, -2, kGold);
-            Arrow(dl, {x + 5 * u, fy + 5 * u}, 4 * u, 2, kGold);
-            x += 16 * u;
-        } else if (arrows == 2) {
-            Arrow(dl, {x + 4 * u, fy}, 4 * u, -1, kGold);
-            Arrow(dl, {x + 15 * u, fy}, 4 * u, 1, kGold);
-            x += 26 * u;
-        } else {
-            ImVec2 s = TextSize(fs * 0.8f, key);
-            dl->AddRect({x, fy - s.y / 2 - 2 * u}, {x + s.x + 8 * u, fy + s.y / 2 + 2 * u}, kGold, 3 * u, 0, 1.0f * u);
-            TextC(dl, fs * 0.8f, {x + s.x / 2 + 4 * u, fy}, kGold, key);
-            x += s.x + 14 * u;
-        }
-        ImVec2 s = TextSize(fs, what);
-        Text(dl, fs, {x, fy - s.y / 2}, kWhite, what);
-        if (kind != kHitRow) g_hits.push_back({{x0 - 4 * u, fy - 11 * u}, {x + s.x + 6 * u, fy + 11 * u}, kind});
-        x += s.x + 22 * u;
-    };
-    hint(1, nullptr, "BROWSE");
-    hint(2, nullptr, "CHANGE");
-    hint(0, "ENTER", "SELECT", kHitSelect);
-    hint(0, "ESC", "GO BACK", kHitBack);
+void DrawPage(ImDrawList* dl) {
+    std::vector<Row> rows = Rows(g_cat);
+    g_hits.clear();
+    Panel p = PanelLayout();
+    DrawPanel(dl, p);
+
+    // the version
+    {
+        const float* z = kVerZone;
+        std::string v = "v" MOHF_VERSION;
+        TextC(dl, p(60), p.P((z[0] + z[2]) / 2, (z[1] + z[3]) / 2), kMuted, v.c_str());
+    }
+    DrawCategories(dl, p);
+    DrawList(dl, p, rows);
+
+    // the description: the focused option's, or the category's
+    const float* z = kDescZone;
+    std::string help;
+    if (g_in_list && g_row >= 0 && g_row < int(rows.size())) help = rows[size_t(g_row)].help;
+    else help = std::string(kCategoryHelp[g_cat]) + kSaved;
+    dl->AddText(g_font ? g_font : ImGui::GetFont(), p(38), p.P(z[0] + 30, z[1] + 22), kCream, help.c_str(), nullptr,
+                p(z[2] - z[0] - 60));
 }
 
 }  // namespace
@@ -1131,15 +1490,36 @@ void SetFill(const Row& r, float t) {
     }
 }
 
-// the pointer on the page and the quit question (render thread, under g_lock): hovering focuses a row or a button,
-// a left click acts as Enter on it (or on an arrow, a slider's bar, a tab, the SELECT and GO BACK hints), a right
-// click goes back, the wheel browses
+// the left button is down now (for drags; clicks come as messages)
+bool LeftHeld() {
+    HWND hwnd = static_cast<HWND>(app::Window());
+    if (!hwnd || GetForegroundWindow() != hwnd) return false;
+    return (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
+}
+
+float g_drag_t0 = 0, g_drag_t1 = 1;  // a dragged slider's track ends in the window
+float g_drag_x = 0;                  //   and where the pointer set it last
+int g_drag_row = -1;
+
+// the dragged scroll bar thumb's top at y
+void ThumbTo(float y) {
+    float room = g_track[1] - g_track[0] - g_thumb_h;
+    if (room <= 0) return;
+    g_scroll = g_shown = std::clamp((y - g_grab - g_track[0]) / room, 0.0f, 1.0f) * g_scroll_max;
+}
+
+// the pointer on the page and the quit question (render thread, under g_lock, after drawing): hovering focuses an
+// option or lights a category, a left click picks a category, changes an option (arrows, a switch, Enter's action
+// on the row), and held on a slider or the scroll bar drags it; a right click closes, the wheel scrolls
 void Mouse() {
     float x = 0, y = 0;
     bool have = menumouse::Pointer(x, y);
     bool moved = menumouse::Moved();
     int left = menumouse::TakeLeftClicks(), right = menumouse::TakeRightClicks(), wheel = menumouse::TakeWheel();
-    if (g_capture >= 0) return;  // a key is being bound: the buttons are keys then (Message)
+    if (g_capture >= 0) {  // a key is being bound: the buttons are keys then (Message)
+        g_drag = kDragNone;
+        return;
+    }
     const Hit* hit = have ? HitAt(x, y) : nullptr;
     if (g_quit) {
         if (hit && moved && (hit->kind == kHitYes || hit->kind == kHitNo)) g_quit_yes = hit->kind == kHitYes;
@@ -1152,40 +1532,69 @@ void Mouse() {
         return;
     }
     if (!g_open) return;
-    std::vector<Row> rows = Rows(g_tab);
-    bool on_row = hit && hit->kind >= kHitRow && hit->kind <= kHitBar && hit->index < int(rows.size());
-    if (hit && moved) {
-        if (hit->kind == kHitTab) g_row = -1;
-        else if (on_row) g_row = hit->index;
+    std::vector<Row> rows = Rows(g_cat);
+
+    // a drag goes on while the button is held, wherever the pointer is
+    if (g_drag != kDragNone) {
+        if (!LeftHeld()) {
+            g_drag = kDragNone;
+        } else if (have && g_drag == kDragSlider && x != g_drag_x) {
+            g_drag_x = x;
+            if (g_drag_row >= 0 && g_drag_row < int(rows.size()) && rows[size_t(g_drag_row)].fill)
+                SetFill(rows[size_t(g_drag_row)], (x - g_drag_t0) / std::max(g_drag_t1 - g_drag_t0, 1.0f));
+        } else if (have && g_drag == kDragThumb) {
+            ThumbTo(y);
+        }
+        if (g_drag != kDragNone) return;
+    }
+
+    g_hover_cat = hit && hit->kind == kHitCat ? hit->index : -1;
+    bool on_row = hit && hit->kind >= kHitRow && hit->kind <= kHitToggle && hit->index < int(rows.size());
+    if (on_row && moved) {
+        g_in_list = true;
+        g_row = hit->index;
     }
     if (left && hit) {
         const Row* r = on_row ? &rows[size_t(hit->index)] : nullptr;
-        if (r) g_row = hit->index;
+        if (r) {
+            g_in_list = true;
+            g_row = hit->index;
+        }
         switch (hit->kind) {
-            case kHitTab:
-                g_tab = hit->index;
-                g_row = -1;
-                g_scroll = 0;
+            case kHitCat:
+                if (hit->index != g_cat) SetCategory(hit->index);
+                g_in_list = false;
                 break;
             case kHitLess:
             case kHitMore:
                 if (r && r->change) r->change(hit->kind == kHitLess ? -1 : 1);
                 break;
             case kHitBar:
-                if (r && r->fill && r->change) SetFill(*r, (x - hit->a.x) / std::max(hit->b.x - hit->a.x, 1.0f));
+                if (r && r->fill && r->change) {
+                    SetFill(*r, (x - hit->t0) / std::max(hit->t1 - hit->t0, 1.0f));
+                    g_drag = kDragSlider;
+                    g_drag_row = hit->index;
+                    g_drag_x = x;
+                    g_drag_t0 = hit->t0;
+                    g_drag_t1 = hit->t1;
+                }
                 break;
+            case kHitToggle:
             case kHitRow:
-            case kHitSelect:
-                PageInput(kAccept);
+                if (r && r->activate) r->activate();
+                else if (r && r->change) r->change(+1);
                 break;
-            case kHitBack:
-                Close();
-                return;
-            case kHitScrollUp:
-            case kHitScrollDown:
-                g_scroll += hit->kind == kHitScrollUp ? -1 : 1;
-                g_row = std::clamp(g_row, g_scroll, g_scroll + g_visible_rows - 1);
+            case kHitThumb:
+                g_drag = kDragThumb;
+                g_grab = y - hit->a.y;
                 break;
+            case kHitTrack: {  // a page up or down, toward the pointer
+                float page = (kListZone[3] - kListZone[1]) - 2 * kListPad - kRowH;
+                float room = g_track[1] - g_track[0] - g_thumb_h;
+                float top = g_track[0] + (g_scroll_max > 0 ? room * g_shown / g_scroll_max : 0);
+                g_scroll += y < top ? -page : page;
+                break;
+            }
             default:
                 break;
         }
@@ -1194,7 +1603,7 @@ void Mouse() {
         Close();
         return;
     }
-    for (; wheel != 0; wheel += wheel > 0 ? -1 : 1) PageInput(wheel > 0 ? kUp : kDown);
+    if (wheel) g_scroll -= wheel * kRowH * 1.5f;  // DrawList keeps it in range
 }
 
 }  // namespace
@@ -1204,8 +1613,13 @@ void Ui() {
     if (!kernel::g_base) return;
     Frame f = GameFrame();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
+    {
+        // the panel's art made at the window's size before the page opens, so it is there at once
+        Panel p = PanelLayout();
+        PanelArt(uint32_t(std::lround(kPanelW * p.s)), uint32_t(std::lround(kPanelH * p.s)));
+    }
     if (g_quit) DrawQuit(dl, f);
-    else if (g_open) DrawPage(dl, f);
+    else if (g_open) DrawPage(dl);
     else if (g_on_options) DrawEntry(dl, f, g_selected);
     if (g_quit || g_open) Mouse();
 }
@@ -1225,21 +1639,13 @@ void OpenPage() {
     std::lock_guard guard(g_lock);
     if (!g_on_options) return;
     g_selected = true;
-    g_open = true;
-    g_tab = 0;
-    g_row = -1;
-    g_scroll = 0;
-    g_changed = false;
+    Reset();
 }
 
 void OpenPagePaused() {
     std::lock_guard guard(g_lock);
     if (menumouse::PauseIndex() < 0) return;
-    g_open = true;
-    g_tab = 0;
-    g_row = -1;
-    g_scroll = 0;
-    g_changed = false;
+    Reset();
 }
 
 void AskQuit() {
@@ -1315,11 +1721,7 @@ void Pad(int port, input::Pad& pad) {
         }
         if (options) {
             if (pressed & kAccept) {
-                g_open = true;
-                g_tab = 0;
-                g_row = -1;
-                g_scroll = 0;
-                g_changed = false;
+                Reset();
                 hold = true;
             } else if (pressed & kBack) {
                 menumouse::PauseRequest(menumouse::kPauseToContinue);
@@ -1340,11 +1742,7 @@ void Pad(int port, input::Pad& pad) {
     if (g_selected && !on_controller) g_selected = false;
     if (g_selected) {
         if (pressed & kAccept) {
-            g_open = true;
-            g_tab = 0;
-            g_row = -1;
-            g_scroll = 0;
-            g_changed = false;
+            Reset();
         } else if (pressed & kRight) {
             g_selected = false;  // the game gets this press and moves on from the Controller box
             return;

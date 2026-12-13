@@ -105,7 +105,7 @@ level.)
 
 ## Field of view
 
-`src/common/fov.{h,cpp}`, setting `fov` (horizontal degrees, 60 to 120, default 70 = the game's own; PC Options,
+`src/common/fov.{h,cpp}`, setting `fov` (horizontal degrees, 60 to 120, default 70 = the game's own; PC Options > General,
 Display). The game keeps each player's view as a horizontal half-angle in degrees at `+0x538`: 35 at the hip
 (`0x136484`), moved each frame toward `+0x540` (`0x61DF8`, rate `+0x544`), which is the iron-sight view or the scope's
 target `+0x53C` (5 to 35). `+0x538` is also read by game logic (`0x5D8D0`, the weapon code at `0x649CC`, the zoom
@@ -121,7 +121,7 @@ states), so it is left alone; only the camera gets the setting.
   hip view takes the setting, a full-zoom scope is unchanged, iron sights keep about the same zoom ratio from the
   hip. The vertical keeps the game's own tangent ratio to the horizontal. It is read each frame, so a change shows
   at once.
-- `fixed_fov` (default on; PC Options, Display, "Fixed FOV in scenes") gives those calls the game's own 70 in
+- `fixed_fov` (default on; PC Options, General, "Fixed FOV in scenes") gives those calls the game's own 70 in
   cutscenes and on mounted guns, easing to and from the setting (time constant 0.1 s, `fov::Shown`; a jump after a
   gap of 0.25 s, a load). A cutscene is the player having no control of the view: the player update reads the look
   actions only while `+0x4E6` bit `0x80` is set (`0x630C7`, `0x6243E`; GC decomp `m_flag396_01`). Script built-in
