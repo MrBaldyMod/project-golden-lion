@@ -104,9 +104,13 @@ whole screen).
 | | Walk speed (10 to 90%, steps of 5, default 50, slider) | `[movement] walk_speed` |
 | | Keybinds: each action, Enter or a click, then a key or mouse button (it replaces the action's keys), Escape keeps the old ones; Reset all keys | `[controls]` |
 | Experimental | Atmosphere (switch; [lighting.md](lighting.md)) | `atmosphere` |
+| | Volumetric fog (switch) | `volumetric_fog` |
 | | Dynamic lights (switch) | `dynamic_lights` |
 | | Shadows (switch; under Dynamic lights) | `contact_shadows` |
 | | Ambient occlusion (switch) | `ssao` |
+
+The Experimental tab shows a large red "UNFINISHED" at the bottom of the options zone: the per-level tuning
+(lamps, atmosphere) isn't done for every level yet.
 
 Drawn with ImGui over the game (foreground draw list), with Bahnschrift, else Segoe UI or Arial, from the Windows
 fonts folder. Everything is placed in the art's units (2400 x 1600) by the zones of the art: categories 40, 210 to

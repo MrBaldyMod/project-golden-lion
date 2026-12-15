@@ -1414,6 +1414,15 @@ void DrawPage(ImDrawList* dl) {
     DrawCategories(dl, p);
     DrawList(dl, p, rows);
 
+    // Experimental: the per-level tuning (lamps, atmosphere) isn't done for every level yet
+    if (g_cat == 5) {
+        const float* z = kListZone;
+        float size = p(110);
+        ImVec2 c = p.P((z[0] + z[2]) / 2, z[3] - kListPad - 70);
+        TextC(dl, size, {c.x + p(4), c.y + p(4)}, Rgba(0, 0, 0, 180), "UNFINISHED");
+        TextC(dl, size, c, Rgba(220, 30, 30, 255), "UNFINISHED");
+    }
+
     // the description: the focused option's, or the category's
     const float* z = kDescZone;
     std::string help;
