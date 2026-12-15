@@ -310,6 +310,7 @@ void SaveAll() {
         {"", "display_mode", modes[uint32_t(s.display_mode) % 3]},
         {"", "render_percent", std::to_string(s.render_percent)},
         {"", "gamma", Num(s.gamma, 2)},
+        {"", "anisotropic_filtering", std::to_string(s.aniso)},
         {"", "fps_cap", std::to_string(s.fps_cap)},
         {"", "vsync", s.vsync ? "true" : "false"},
         {"", "show_fps", fpsdisplay::g_enabled ? "true" : "false"},
@@ -626,6 +627,21 @@ std::vector<Row> Rows(int cat) {
                                             g_changed = true;
                                         }),
                                  [] { return Flag(smaa::g_enabled) && Flag(smaa::g_taa); }));
+            rows.push_back(Choice("Texture filtering",
+                                  "Anisotropic filtering keeps textures sharp on surfaces seen at a shallow angle "
+                                  "(floors, roads, fences far off). Off is the game's own filtering.",
+                                  [&s] {
+                                      uint32_t v = std::atomic_ref<uint32_t>(s.aniso).load();
+                                      return v ? std::to_string(v) + "x" : std::string("Off");
+                                  },
+                                  [&s](int dir) {
+                                      uint32_t v = s.aniso;
+                                      Cycle(v, std::vector<uint32_t>{0, 2, 4, 8, 16}, dir);
+                                      if (v == s.aniso) return;
+                                      // the renderer reads it for each draw's samplers
+                                      std::atomic_ref<uint32_t>(s.aniso).store(v);
+                                      g_changed = true;
+                                  }));
             rows.push_back(Choice("Bullet holes",
                                   "Bullet holes kept before the oldest go. 512 is the game's own. A change takes "
                                   "effect at the next level start or load.",

@@ -152,7 +152,7 @@
         { "label": "SMAA", "set": { "smaa": "true", "taa": "false" } },
         { "label": "SMAA + TAA", "set": { "smaa": "true", "taa": "true" } }
       ],
-      "defaults": { "smaa": "true", "taa": "false" }
+      "defaults": { "smaa": "false", "taa": "false" }
     },
     {
       "id": "show_fps", "label": "FPS counter", "group": "Display",

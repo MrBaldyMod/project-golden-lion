@@ -30,7 +30,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace smaa {
 
-bool g_enabled = true;
+bool g_enabled = false;
 bool g_taa = false;
 uint32_t g_sharpen = 50;
 

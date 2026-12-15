@@ -93,6 +93,9 @@ whole screen).
 | | TV safe area (switch) | `tv_safe_area` |
 | Graphics | Render resolution (50, 75, 100, 125, 150, 200% of the output height, shown with the lines drawn; applies at once, the renderers remake their targets after the next present) | `render_percent` |
 | | Gamma (0.50 to 2.00, steps of 0.05, slider; 1.00 the game's own; the renderers fold `out = in^(1/gamma)` into the game's gamma ramp lookup at the present, so it costs nothing a frame and leaves the PC page and FPS counter alone) | `gamma` |
+| | Anti-aliasing (Off, SMAA, SMAA + TAA; default Off; docs/antialiasing.md) | `smaa`, `taa` |
+| | Sharpening, indented, active with SMAA + TAA (0-100%, steps of 10, slider) | `taa_sharpen` |
+| | Texture filtering (Off = the game's own, 2x, 4x, 8x, 16x anisotropic; applies at once, the renderer reads it for each draw's samplers) | `anisotropic_filtering` |
 | | Bullet holes (512, 1024, 2048, 4096; from the next level start or load) | `max_decals` |
 | | Blood (switch, default off; [blood.md](blood.md)) | `blood` |
 | | Blood splats (128, 256, 512; under Blood; from the next level start or load) | `blood_splats` |

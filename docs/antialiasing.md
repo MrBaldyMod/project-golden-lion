@@ -1,6 +1,6 @@
 # Anti-aliasing
 
-`smaa` and `taa` in settings.toml (default SMAA on, TAA off); PC Options > Graphics > Anti-aliasing (Off / SMAA /
+`smaa` and `taa` in settings.toml (both default off: the player's choice); PC Options > Graphics > Anti-aliasing (Off / SMAA /
 SMAA + TAA), and Sharpening under it (`taa_sharpen`, 0-100%, default 50, TAA only). `src/common/smaa.cpp`, called
 from the renderer extension in `widescreen.cpp` after the lighting. D3D12 only, as every extension is.
 

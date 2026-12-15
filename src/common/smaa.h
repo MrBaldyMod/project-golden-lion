@@ -14,7 +14,7 @@ struct Target;
 
 namespace smaa {
 
-extern bool g_enabled;      // smaa in settings.toml (PC Options > Graphics > Anti-aliasing)
+extern bool g_enabled;      // smaa in settings.toml (PC Options > Graphics > Anti-aliasing), default off
 extern bool g_taa;          // taa in settings.toml: TAA after SMAA (needs smaa on)
 extern uint32_t g_sharpen;  // taa_sharpen in settings.toml: percent, 0 to 100, after TAA
 

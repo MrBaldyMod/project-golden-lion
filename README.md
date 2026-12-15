@@ -46,7 +46,8 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
 - **High frame rates** - Play at 30, 60, 90, 120, 144, 165, 240 FPS, or Unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Main menu stays at 60.
 - **Render resolution** - Render the 3D picture at 50% to 200% of your screen's height in PC Options > Graphics: above 100% it is drawn larger and shrunk to fit (smoother edges, more GPU work), below it is cheaper. Applies at once.
 - **Gamma** - Brighten dark levels in PC Options > Graphics (0.50 to 2.00, 1.00 is the original picture). Unlike plain brightness it lifts the dark and middle tones while black stays black and white stays white.
-- **Anti-aliasing** - SMAA smooths jagged edges on the world and your weapon in play (PC Options > Graphics, on by default). SMAA + TAA also calms the shimmer of thin edges while moving, with adjustable sharpening. The HUD and menus stay sharp.
+- **Anti-aliasing** - SMAA smooths jagged edges on the world and your weapon in play (PC Options > Graphics, off by default). SMAA + TAA also calms the shimmer of thin edges while moving, with adjustable sharpening. The HUD and menus stay sharp.
+- **Texture filtering** - Anisotropic filtering (2x to 16x) keeps floors, roads and fences sharp at shallow angles (PC Options > Graphics, off by default).
 - **FPS counter** - Shows frame rate and frame time in the top left or top right corner. Turn it on in PC Options > General.
 
 ### Graphics
