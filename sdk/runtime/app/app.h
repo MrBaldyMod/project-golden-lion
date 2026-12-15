@@ -40,6 +40,7 @@ struct Settings {
     uint32_t texture_dump_format = 0;  // 0 PNG, 1 DDS
     uint32_t audio_output = 0;         // audio::kOutputAuto, Stereo, Surround or Mono
     std::string join_ip;                   // co-op: a host past the LAN the system link search also asks
+    std::string game_path;                 // UTF-8: the game the player picked when none was found (game_files.cpp)
 };
 
 Settings& Get();
