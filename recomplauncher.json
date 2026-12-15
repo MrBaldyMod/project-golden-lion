@@ -146,12 +146,13 @@
     },
     {
       "id": "smaa", "label": "Anti-aliasing", "group": "Display",
-      "help": "SMAA smooths jagged edges on the world and the weapon in play. The HUD and menus stay sharp.",
+      "help": "SMAA smooths jagged edges on the world and the weapon in play. SMAA + TAA also calms shimmer while moving (a little softer, sharpened after). The HUD and menus stay sharp.",
       "choices": [
-        { "label": "Off", "set": { "smaa": "false" } },
-        { "label": "SMAA", "set": { "smaa": "true" } }
+        { "label": "Off", "set": { "smaa": "false", "taa": "false" } },
+        { "label": "SMAA", "set": { "smaa": "true", "taa": "false" } },
+        { "label": "SMAA + TAA", "set": { "smaa": "true", "taa": "true" } }
       ],
-      "defaults": { "smaa": "true" }
+      "defaults": { "smaa": "true", "taa": "false" }
     },
     {
       "id": "show_fps", "label": "FPS counter", "group": "Display",

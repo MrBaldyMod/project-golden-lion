@@ -91,7 +91,14 @@ public:
         return again;
     }
 
-    void Clearing(gpu::Context& c, const gpu::State& s, uint32_t flags) override { lighting::Clearing(c, s, flags); }
+    void Clearing(gpu::Context& c, const gpu::State& s, uint32_t flags) override {
+        lighting::Clearing(c, s, flags);
+        smaa::Clearing(c, s, flags);
+    }
+
+    void Jitter(const gpu::State&, bool pretransformed, const gpu::Target* rt, float* jitter) override {
+        smaa::Jitter(pretransformed, rt, jitter);
+    }
 
     void Reset(gpu::Context& c) override {
         lighting::Reset(c);

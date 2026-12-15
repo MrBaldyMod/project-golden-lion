@@ -54,6 +54,7 @@
 #include "kernel/memory.h"
 #include "blood.h"
 #include "frame_rate.h"
+#include "smaa.h"
 #include "widescreen.h"
 
 namespace fs = std::filesystem;
@@ -898,6 +899,7 @@ struct Frame {
     bool shadows = false;     // contact shadows on them
     Params params;
     bool in_play = false;   // as of the frame's start
+    bool track = false;     // the view x projection wanted by another pass (smaa::TracksView), in play
     bool world = false;     // a world draw was seen
     bool done = false;      // the frame's pass ran, or its chance went by
     bool ran = false;
@@ -1338,7 +1340,7 @@ bool ViewAngles(float& yaw, float& pitch) {
 
 bool Bound(gpu::Context& c, const gpu::State& s, gpu::Target* rt, gpu::Target* ds, bool pretransformed) {
     Frame& f = g_frame;
-    if (f.done || !f.in_play || !rt) return false;
+    if (f.done || !(f.in_play || f.track) || !rt) return false;
     uint32_t gw, gh;
     c.GuestSize(gw, gh);
     if (rt->gw != gw || rt->gh != gh) return false;
@@ -1352,7 +1354,7 @@ bool Bound(gpu::Context& c, const gpu::State& s, gpu::Target* rt, gpu::Target* d
         return false;
     }
     // the HUD with no weapon clear before it (a cutscene)
-    if (pretransformed && !depth && f.world) {
+    if (pretransformed && !depth && f.world && f.in_play) {
         Run(c);
         return true;
     }
@@ -1420,6 +1422,16 @@ void FrameDone() {
         f.atmosphere = true;
     }
     f.in_play = (view != kOff || f.atmosphere) && widescreen::InPlay();
+    f.track = smaa::TracksView() && widescreen::InPlay();
+}
+
+bool FrameView(float m[16], float rows[16]) {
+    const Frame::Candidate* vp = Chosen();
+    if (!vp) return false;
+    float inv[16];
+    if (!Invert(vp->m, inv, rows)) return false;
+    std::memcpy(m, vp->m, sizeof(vp->m));
+    return true;
 }
 
 Stats LastStats() {

@@ -328,6 +328,8 @@ void SaveAll() {
         {"", "dynamic_lights", lighting::g_lights ? "true" : "false"},
         {"", "ssao", lighting::g_ssao ? "true" : "false"},
         {"", "smaa", smaa::g_enabled ? "true" : "false"},
+        {"", "taa", smaa::g_taa ? "true" : "false"},
+        {"", "taa_sharpen", std::to_string(smaa::g_sharpen)},
         {"", "contact_shadows", lighting::g_shadows ? "true" : "false"},
         {"", "volumetric_fog", lighting::g_vfog ? "true" : "false"},
         {"", "audio_output", std::to_string(s.audio_output)},
@@ -596,10 +598,34 @@ std::vector<Row> Rows(int cat) {
                                       std::atomic_ref<float>(s.gamma).store(v);
                                       g_changed = true;
                                   }));
-            rows.push_back(Pair("Anti-aliasing",
-                                "SMAA smooths the jagged edges of the world and the weapon in play; the HUD and the "
-                                "menus stay as they are. Off is the game's own picture.",
-                                &smaa::g_enabled, "Off", "SMAA"));
+            rows.push_back(Choice("Anti-aliasing",
+                                  "SMAA smooths the jagged edges of the world and the weapon in play. SMAA + TAA also "
+                                  "blends each frame with the last ones, which calms the shimmer of thin edges as you "
+                                  "move, a little softer (sharpened after). The HUD and menus stay as they are.",
+                                  [] {
+                                      return std::string(!smaa::g_enabled ? "Off"
+                                                         : smaa::g_taa    ? "SMAA + TAA"
+                                                                          : "SMAA");
+                                  },
+                                  [](int dir) {
+                                      uint32_t v = !smaa::g_enabled ? 0 : smaa::g_taa ? 2 : 1;
+                                      uint32_t was = v;
+                                      Cycle(v, std::vector<uint32_t>{0, 1, 2}, dir);
+                                      if (v == was) return;
+                                      std::atomic_ref<bool>(smaa::g_enabled).store(v != 0);
+                                      std::atomic_ref<bool>(smaa::g_taa).store(v == 2);
+                                      g_changed = true;
+                                  }));
+            rows.push_back(Child(Slider("Sharpening",
+                                        "How much the picture is sharpened after TAA. 0% leaves it as TAA blends it.",
+                                        [] { return std::to_string(smaa::g_sharpen) + "%"; },
+                                        [] { return smaa::g_sharpen / 100.0f; },
+                                        [](int dir) {
+                                            int v = std::clamp(int(smaa::g_sharpen) + dir * 10, 0, 100);
+                                            std::atomic_ref<uint32_t>(smaa::g_sharpen).store(uint32_t(v));
+                                            g_changed = true;
+                                        }),
+                                 [] { return Flag(smaa::g_enabled) && Flag(smaa::g_taa); }));
             rows.push_back(Choice("Bullet holes",
                                   "Bullet holes kept before the oldest go. 512 is the game's own. A change takes "
                                   "effect at the next level start or load.",

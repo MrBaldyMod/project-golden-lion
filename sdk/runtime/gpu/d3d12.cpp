@@ -2081,6 +2081,7 @@ void D3D12Backend::UploadConstants(const State& s, const Assembled& a, const Dra
     FillCombinerConstants(s, c);
     if (ext_) ext_->Constants(reinterpret_cast<float(*)[4]>(vsc), c.ext, bound_rt_, k.blend ? k.src : 1);
     if (ext_) ext_->ScreenX(s, a, reinterpret_cast<const float(*)[4]>(s.vsc.data()), bound_rt_, c.screen);
+    if (ext_) ext_->Jitter(s, a.pretransformed, bound_rt_, c.jitter);
     FillDepthConstants(s, sh, k, c);
     bool reads_target = stages.rt[0] || stages.rt[1] || stages.rt[2] || stages.rt[3];
     float rt_shift = reads_target ? RenderTargetShift(s, sh, TargetScale()) : 0.0f;

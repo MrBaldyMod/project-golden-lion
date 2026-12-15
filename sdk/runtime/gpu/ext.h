@@ -92,6 +92,9 @@ public:
     // assembler reads them.
     virtual void ScreenX(const State&, const Assembled& /*a*/, const float (*/*vsc*/)[4], const Target* /*rt*/,
                          float* /*screen*/) {}
+    // a draw's sub-pixel shift, in clip units (2 / width is one pixel across): jitter[0..1] are added to its clip
+    // x and y times w, as temporal anti-aliasing shifts the view each frame. Left at 0, drawn where it is
+    virtual void Jitter(const State&, bool /*pretransformed*/, const Target* /*rt*/, float* /*jitter*/) {}
     // the shape (width over height) the finished frame is shown at; aspect is the renderer's own choice
     virtual float PresentAspect(float aspect) { return aspect; }
     // false: the extension never changes the uploaded vertex registers or the bound state, so the renderer keeps

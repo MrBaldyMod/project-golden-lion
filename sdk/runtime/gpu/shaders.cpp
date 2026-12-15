@@ -56,6 +56,7 @@ const char* kCommonTail = R"(    float4 spread[4];
     float4 rtshift;
     float4 screen;
     float4 zparams;
+    float4 jitter;
 };
 )";
 
@@ -240,6 +241,7 @@ const char* kVsEpilogue = R"(
     q.z = p.z * surf.z;
     q.xyz *= p.w;
     q.w = p.w;
+    q.xy += jitter.xy * q.w;  // an extension's sub-pixel shift (Extension::Jitter)
     // w - z of one vector's dp4s as one dot keeps the near plane's offset; then the viewport's z scale and offset
     precise float wz = q.w - q.z;
     if (all(clip_zv == clip_wv)) {
@@ -921,6 +923,7 @@ std::string FixedVertexHlsl(uint16_t regs, bool pretransformed, uint64_t decode,
     float2 sp = (float2(cp.x, -cp.y) / cp.w + 1) * 0.5 * surf.xy;
     if (surf.w == 0 && abs(sp.x - (surf.x - 0.5)) < 1e-3) cp.x = cp.w;
     if (surf.w == 0 && abs(sp.y - (surf.y - 0.5)) < 1e-3) cp.y = -cp.w;
+    cp.xy += jitter.xy * cp.w;  // an extension's sub-pixel shift (Extension::Jitter)
     o.pos = cp;
     o.d0 = saturate(oD0);
     o.d1 = saturate(oD1);

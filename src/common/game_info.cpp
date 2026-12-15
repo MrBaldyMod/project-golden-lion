@@ -76,6 +76,8 @@ const app::GameInfo app::kGame = {
                 {"dynamic_lights", &lighting::g_lights, nullptr},
                 {"ssao", &lighting::g_ssao, nullptr},
                 {"smaa", &smaa::g_enabled, nullptr},
+                {"taa", &smaa::g_taa, nullptr},
+                {"taa_sharpen", nullptr, &smaa::g_sharpen},
                 {"contact_shadows", &lighting::g_shadows, nullptr},
                 {"volumetric_fog", &lighting::g_vfog, nullptr},
                 {"skip_intros", &movies::g_skip_intros, nullptr},

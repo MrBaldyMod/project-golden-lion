@@ -106,6 +106,7 @@ struct DrawConstants {
     float rtshift[4];    // per kTexTarget stage: host pixels its reads move along x and y, negative up and left
     float screen[4];     // Extension::ScreenX: x scale, center, texture mode, no side edges; console x drawn at center + (x - center) * scale
     float zparams[4];    // ReversedDepthHlsl: a w buffer's scale (0 for a z buffer), its far w, the polygon offset
+    float jitter[4];     // Extension::Jitter: x, y added to the clip position times w (a sub-pixel shift), 0 none
 };
 
 }  // namespace gpu

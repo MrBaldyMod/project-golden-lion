@@ -100,6 +100,10 @@ void Clearing(gpu::Context& c, const gpu::State& s, uint32_t flags);
 void Reset(gpu::Context& c);
 // render thread: a frame with draws was presented
 void FrameDone();
+// render thread: the frame's view x projection so far (row vectors, clip = m * world) and the rows that take a
+// pixel's ndc and stored depth back to the world (as the passes use them); false when not known yet. Tracked in play
+// while lighting draws or smaa::TracksView asks for it
+bool FrameView(float m[16], float rows[16]);
 
 // dev editor: the lamp to show pulsing (index in the live values' lamps), -1 none
 extern int g_lamp_selected;
