@@ -13,6 +13,7 @@ vsync = true
 show_fps = false               # an FPS counter (frames a second and frame time) in a corner of the screen
 fps_top_right = false          # the FPS counter in the top right corner; false: top left
 anisotropic_filtering = 0      # 0 as the game asks, else 2, 4, 8 or 16
+smaa = true                    # anti-aliasing (SMAA) on the world and the weapon in play; the HUD and menus stay sharp
 skip_intros = false            # true skips the EA logo, title and intro movies at launch
 auto_load = true               # at launch, load the game last saved or loaded (false: start fresh, as on a console)
 tv_safe_area = false           # true keeps the console's 2.5% border for TVs around the menus and the HUD

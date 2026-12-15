@@ -46,6 +46,7 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
 - **High frame rates** - Play at 30, 60, 90, 120, 144, 165, 240 FPS, or Unlocked. Animations, timers, weapons and typed text keep their speed at any frame rate. Main menu stays at 60.
 - **Render resolution** - Render the 3D picture at 50% to 200% of your screen's height in PC Options > Graphics: above 100% it is drawn larger and shrunk to fit (smoother edges, more GPU work), below it is cheaper. Applies at once.
 - **Gamma** - Brighten dark levels in PC Options > Graphics (0.50 to 2.00, 1.00 is the original picture). Unlike plain brightness it lifts the dark and middle tones while black stays black and white stays white.
+- **Anti-aliasing** - SMAA smooths jagged edges on the world and your weapon in play (PC Options > Graphics, on by default). The HUD and menus stay sharp.
 - **FPS counter** - Shows frame rate and frame time in the top left or top right corner. Turn it on in PC Options > General.
 
 ### Graphics
@@ -134,5 +135,6 @@ Run `build.bat`. The first build recompiles the game and takes a while. The exe 
 - [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) for the overridable function layout and instruction hooks.
 - [Zydis](https://github.com/zyantific/zydis) for decoding x86 instructions.
 - [toml++](https://github.com/marzer/tomlplusplus) for the configs.
+- [SMAA](https://github.com/iryoku/smaa) for anti-aliasing (MIT).
 - [Dear ImGui](https://github.com/ocornut/imgui) for the various overlays.
 - [SDL](https://github.com/libsdl-org/SDL) for the window, input and controllers.

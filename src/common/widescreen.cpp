@@ -15,6 +15,7 @@
 #include "gpu/ext.h"
 #include "kernel/kernel.h"
 #include "lighting.h"
+#include "smaa.h"
 
 namespace widescreen {
 
@@ -84,12 +85,18 @@ public:
 
     bool Bound(gpu::Context& c, const gpu::State& s, gpu::Target* rt, gpu::Target* ds, bool pretransformed) override {
         c.GuestSize(frame_w_, frame_h_);
-        return lighting::Bound(c, s, rt, ds, pretransformed);
+        bool again = lighting::Bound(c, s, rt, ds, pretransformed);
+        // after the lighting, which runs at the same 2D draw in a cutscene
+        if (smaa::Bound(c, s, rt, ds, pretransformed)) again = true;
+        return again;
     }
 
     void Clearing(gpu::Context& c, const gpu::State& s, uint32_t flags) override { lighting::Clearing(c, s, flags); }
 
-    void Reset(gpu::Context& c) override { lighting::Reset(c); }
+    void Reset(gpu::Context& c) override {
+        lighting::Reset(c);
+        smaa::Reset(c);
+    }
 
     void BeginDraw(const gpu::State&) override { masked_ = false; }
 
@@ -159,6 +166,7 @@ public:
         // a present with no draws since the last (the same frame shown again) keeps its shape
         if (draws_) {
             lighting::FrameDone();
+            smaa::FrameDone();
             shown_wide_ = world_;
             draws_ = 0;
             world_ = false;

@@ -7,6 +7,7 @@
 #include "fps_display.h"
 #include "gunfire.h"
 #include "lighting.h"
+#include "smaa.h"
 #include "widescreen.h"
 #include "kbm.h"
 #include "menu_mouse.h"
@@ -74,6 +75,7 @@ const app::GameInfo app::kGame = {
                 {"atmosphere", &lighting::g_atmosphere, nullptr},
                 {"dynamic_lights", &lighting::g_lights, nullptr},
                 {"ssao", &lighting::g_ssao, nullptr},
+                {"smaa", &smaa::g_enabled, nullptr},
                 {"contact_shadows", &lighting::g_shadows, nullptr},
                 {"volumetric_fog", &lighting::g_vfog, nullptr},
                 {"skip_intros", &movies::g_skip_intros, nullptr},

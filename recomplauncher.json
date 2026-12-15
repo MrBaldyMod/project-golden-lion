@@ -145,6 +145,15 @@
       "defaults": { "anisotropic_filtering": "0" }
     },
     {
+      "id": "smaa", "label": "Anti-aliasing", "group": "Display",
+      "help": "SMAA smooths jagged edges on the world and the weapon in play. The HUD and menus stay sharp.",
+      "choices": [
+        { "label": "Off", "set": { "smaa": "false" } },
+        { "label": "SMAA", "set": { "smaa": "true" } }
+      ],
+      "defaults": { "smaa": "true" }
+    },
+    {
       "id": "show_fps", "label": "FPS counter", "group": "Display",
       "help": "The frame rate and frame time in a corner of the screen.",
       "choices": [

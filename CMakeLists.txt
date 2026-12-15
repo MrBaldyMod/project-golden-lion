@@ -63,6 +63,16 @@ file(READ ${SETTINGS_DEFAULT} SETTINGS_TEXT)
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated_include/settings_default.h
      CONTENT "#pragma once\ninline constexpr char kDefaultSettings[] = R\"toml(${SETTINGS_TEXT})toml\";\n" @ONLY)
 target_include_directories(MOHF PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated_include)
+
+# SMAA (third_party/smaa, MIT): its shader embedded as bytes (kSmaaHlsl, smaa_hlsl.h; too long for one string
+# literal), its lookup textures included by src/common/smaa.cpp
+set(SMAA_HLSL ${CMAKE_CURRENT_SOURCE_DIR}/third_party/smaa/SMAA.hlsl)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SMAA_HLSL})
+file(READ ${SMAA_HLSL} SMAA_HEX HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," SMAA_HEX "${SMAA_HEX}")
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated_include/smaa_hlsl.h
+     CONTENT "#pragma once\ninline constexpr unsigned char kSmaaHlsl[] = {${SMAA_HEX}0};\n" @ONLY)
+target_include_directories(MOHF PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/smaa)
 add_custom_command(TARGET MOHF POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DSRC=${SETTINGS_DEFAULT} -DDST=$<TARGET_FILE_DIR:MOHF>/settings.toml
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/copy_if_missing.cmake

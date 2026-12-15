@@ -42,6 +42,7 @@
 #include "widescreen.h"
 #include "kbm.h"
 #include "lighting.h"
+#include "smaa.h"
 #include "kernel/kernel.h"
 #include "menu_mouse.h"
 #include "mohf_version.h"
@@ -326,6 +327,7 @@ void SaveAll() {
         {"", "atmosphere", lighting::g_atmosphere ? "true" : "false"},
         {"", "dynamic_lights", lighting::g_lights ? "true" : "false"},
         {"", "ssao", lighting::g_ssao ? "true" : "false"},
+        {"", "smaa", smaa::g_enabled ? "true" : "false"},
         {"", "contact_shadows", lighting::g_shadows ? "true" : "false"},
         {"", "volumetric_fog", lighting::g_vfog ? "true" : "false"},
         {"", "audio_output", std::to_string(s.audio_output)},
@@ -594,6 +596,10 @@ std::vector<Row> Rows(int cat) {
                                       std::atomic_ref<float>(s.gamma).store(v);
                                       g_changed = true;
                                   }));
+            rows.push_back(Pair("Anti-aliasing",
+                                "SMAA smooths the jagged edges of the world and the weapon in play; the HUD and the "
+                                "menus stay as they are. Off is the game's own picture.",
+                                &smaa::g_enabled, "Off", "SMAA"));
             rows.push_back(Choice("Bullet holes",
                                   "Bullet holes kept before the oldest go. 512 is the game's own. A change takes "
                                   "effect at the next level start or load.",
