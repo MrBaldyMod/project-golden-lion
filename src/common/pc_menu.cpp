@@ -438,9 +438,9 @@ bool Focusable(const Row& r) { return r.kind != Kind::Header; }
 const char* kCategories[] = {"General", "Display", "Graphics", "Audio", "Controls", "Experimental"};
 constexpr int kCategoryCount = 6;
 const char* kCategoryHelp[] = {
-    "The field of view, and the frame rate counter.",
+    "The field of view, the frame rate counter and the intro movies.",
     "The window, the frame rate, widescreen and the TV border.",
-    "The picture's resolution and brightness, bullet holes, blood and bodies.",
+    "Resolution, brightness, anti-aliasing, texture filtering and shaders; bullet holes, blood and bodies.",
     "The volume and the speakers.",
     "Mouse and walking speed, and the key for each action.",
     "New lighting the original game does not have: god rays and fog, light from explosions, gunfire and fires, "
@@ -1701,7 +1701,6 @@ void Ui() {
 
 uint32_t ScreenObject() { return g_screen; }
 bool Overlay() { return g_open || g_quit; }
-const float* BoxRect() { return kBox; }
 bool BoxSelected() { return g_selected; }
 
 void SelectBox(bool on) {

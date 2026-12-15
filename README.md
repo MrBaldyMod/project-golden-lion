@@ -51,7 +51,7 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
 - **FPS counter** - Shows frame rate and frame time in the top left or top right corner. Turn it on in PC Options > General.
 
 ### Graphics
-- **More bullet holes** - Keep up to 4096 bullet holes (up to 16384 if input in `settings.toml`) before the oldest disappear (512 is the game's default), with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.
+- **More bullet holes** - Keep up to 4096 bullet holes before the oldest disappear (512 is the game's default) in PC Options > Graphics > Bullet holes, or up to 16384 with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.
 - **Blood** - Soldiers hit by bullets leave blood on the wall behind them and on the ground nearby. Splats are cut to the edges of the surface they land on. Fatal headshots give a cloud of blood. Off by default, to keep the original look. Turn it on in PC Options > Graphics; `settings.toml` contains its parameters, `blood_cloud.toml` controls the cloud's look. Splat textures are PNGs in `resources\blood\`.
   - **Your own splat textures** - Put PNGs in `resources\blood\wall\` and `resources\blood\ground\` (beside the exe), up to 8 per folder; each splat picks one at random. Use square images with a transparent background, 512x512 at most (sides of 512, 256 or 128). Splats aren't lit in game, so the image sets their brightness, and they're turned at random angles. Restart the game to see changes; a quick save made earlier brings back the old textures.
 - **Bodies stay** - NPC bodies, friend and enemy, stay where they fell with their guns instead of fading away (a knocked-off helmet still disappears). Off by default. Turn it on in PC Options > Graphics > Bodies; `max_corpses` in `settings.toml` sets how many stay (64 by default), past that the oldest fades out.
@@ -60,8 +60,16 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
   <img src="https://github.com/user-attachments/assets/dbf05f86-4c78-41e3-91f5-d1a9fab123b2" width="48%" alt="Pause menu" />
 </p>
 
+### Lighting (experimental)
+New lighting the original game doesn't have, on PC Options > Experimental. All off by default, and not yet tuned for every level.
+- **Atmosphere** - God rays from the sun and distance fog.
+- **Volumetric fog** - Low-lying fog, and a glow in the air around lights.
+- **Dynamic lights** - Explosions, muzzle flashes (yours and the enemy's) and fires light up their surroundings, along with lamps placed per level.
+- **Shadows** - Short shadows cast from those lights.
+- **Ambient occlusion** - Soft shading in corners and where objects meet.
+
 ### Sound
-- **Full gunshots** - Your gunshots play to the end. In the original, every shot fired by anyone cuts off gunshots still sounding, so in big fights (D-Day most of all) your own shots cut-off early and a mounted machine gun cuts off its own. Set `gunfire_tails = false` in `settings.toml` for the console's behavior.
+- **Full gunshots** - Your gunshots play to the end. In the original, every shot fired by anyone cuts off gunshots still sounding, so in big fights (D-Day most of all) your own shots cut off early and a mounted machine gun cuts off its own. Set `gunfire_tails = false` in `settings.toml` for the console's behavior.
 
 ### Performance
 - **No shader stutter** - Shaders are saved to a cache in `shadercache\` beside the exe, so each one is only compiled once. Shaders that first appear in play are compiled in the background instead of stopping the game (PC Options > Graphics > Async shaders).
@@ -90,7 +98,6 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 ## Planned
 
 - Custom UI elements
-- Custom lighting
 - Main menu reworks
 - Smoother frame pacing
 - Possible audio sliders?
