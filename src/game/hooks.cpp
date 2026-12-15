@@ -632,13 +632,16 @@ X86_FUNC(sub_00044DB0) {
     blood::DecalsReset();
 }
 
-// the movie player (thiscall on 0x156268; path, flag): skip_intros skips the boot movies (src/common/movies.h)
+// the movie player (thiscall on 0x156268; path, flag): skip_intros skips the boot movies, and a movie's frames are
+// kept 4:3 while it plays (src/common/movies.h)
 X86_EXTERN_FUNC(__imp__sub_000A7550);
 X86_FUNC(sub_000A7550) {
     uint32_t path;
     std::memcpy(&path, base + ctx.esp + 4, 4);
     movies::Opening(base, path);
+    movies::Started();
     __imp__sub_000A7550(ctx, base);
+    movies::Ended();
 }
 
 // Loading the last game at launch (src/common/auto_load.h, docs/auto_load.md).

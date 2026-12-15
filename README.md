@@ -38,7 +38,7 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
 ## Features
 
 ### Display
-- **Widescreen** - On a 16:9 monitor the game is shown 16:9 in play: a wider view at the same height, nothing stretched. The compass and ammo sit at the screen's sides (or in the middle, as you choose). Menus, loading screens and movies keep their 4:3 shape. Set it to 4:3 in PC Options or `settings.toml` for the console picture with bars at the sides.
+- **Widescreen** - On a 16:9 monitor the game is shown 16:9 in play: a wider view at the same height, nothing stretched. The compass and ammo sit at the screen's sides (or in the middle, as you choose). Menus and loading screens are stretched to fill the screen; movies keep their 4:3 shape. Set it to 4:3 in PC Options or `settings.toml` for the console picture with bars at the sides.
 <img width="1920" height="1080" alt="widescreen_compare" src="https://github.com/user-attachments/assets/0a62aa4c-bc2e-40e1-aab0-a45b8e31a32c" />
 
 - **No TV borders** - The menus and HUD fill the whole screen; the console's title-safe border is optional.

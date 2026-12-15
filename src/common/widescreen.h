@@ -2,8 +2,8 @@
 // Widescreen (docs/widescreen.md). The game draws a 640x480 4:3 frame only and never reads the console's widescreen
 // flag. With the widescreen setting on a 3:2 or wider output, a frame that draws the 3D world in play is shown 16:9:
 // the player's view is widened to fill it (Hor+, the vertical view kept) and the HUD and text are squeezed back to
-// their shape in the middle 4:3. Menus, loading screens and movies keep the 4:3 shape with bars at the sides, as does
-// everything with the setting off.
+// their shape in the middle 4:3. Menus and loading screens are stretched to the wide frame. Movies keep the 4:3
+// shape with bars at the sides, as does everything with the setting off.
 #include <cstdint>
 
 namespace widescreen {

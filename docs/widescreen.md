@@ -3,10 +3,10 @@
 The game draws a 640x480 4:3 frame only and never reads the console's widescreen flag (it only tests PAL60).
 `widescreen` in `settings.toml` (default `true`), or **Widescreen** on PC Options > Display (16:9 / 4:3), chooses:
 
-| Setting | In play (the 3D world drawn) | Menus, loading screens, movies |
-|---|---|---|
-| on, output 3:2 or wider | 16:9: the view is wider, the height the same (Hor+); the HUD and text keep their shape in the middle 4:3 | 4:3 with bars at the sides |
-| off, or a narrower output | 4:3 with bars at the sides | 4:3 with bars at the sides |
+| Setting | In play (the 3D world drawn) | Menus, loading screens | Movies |
+|---|---|---|---|
+| on, output 3:2 or wider | 16:9: the view is wider, the height the same (Hor+); the HUD and text keep their shape in the middle 4:3 | the 4:3 picture stretched to the window's shape | 4:3 with bars at the sides |
+| off, or a narrower output | 4:3 with bars at the sides | 4:3 with bars at the sides | 4:3 with bars at the sides |
 
 `src/common/widescreen.{h,cpp}`; `widen = (16/9) / (4/3) = 4/3` while on.
 
@@ -66,8 +66,14 @@ makes the renderer D3D12 whatever `renderer` says (the SDK's rule).
   compass) jumped back to the middle 4:3 once a line crossed the middle (2026-12-08, not yet confirmed).
 - `PresentAspect` is asked by `BlitFrame` at each present: 16:9 for a wide frame, else 4:3. A present with no
   draws since the last keeps the shape. The log has `widescreen: frames shown at <aspect>` on each change.
-- `widescreen::Picture` is the game's 4:3 picture in the window as it is shown (the whole frame at 4:3, the middle
-  4:3 of a wide one). The menu pointer (`menu_mouse.cpp` `FrameIn`) and the PC page (`pc_menu.cpp` `GameFrame`)
+- Menus and loading screens are stretched (the user's choice until the menus get art of their own: a full screen
+  looks better than bars): a frame with no world, not in play (`InPlay`) and with no movie playing is shown at the
+  output's shape with nothing squeezed, so `BlitFrame` stretches the 640x480 picture. Movies play synchronously
+  inside the movie player `0xA7550`; its override in hooks.cpp marks the call (`movies::Started`/`Ended`/`Playing`),
+  so the boot movies and a bonus or briefing movie started from the menus stay 4:3. Leaving play (quit from the
+  pause screen) the frames stay 4:3 for up to 0.5 s, until `InPlay` lapses.
+- `widescreen::Picture` is the game's 4:3 picture in the window as it is shown (the whole frame at 4:3 or stretched,
+  the middle 4:3 of a wide one). The menu pointer (`menu_mouse.cpp` `FrameIn`) and the PC page (`pc_menu.cpp` `GameFrame`)
   use it.
 
 ## Not done / to check

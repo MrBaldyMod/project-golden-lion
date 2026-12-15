@@ -13,4 +13,10 @@ extern bool g_skip_intros;  // skip_intros in settings.toml (PC Options > Genera
 // before the movie player opens path (a guest string): with skip_intros, a boot movie's name is replaced in place
 void Opening(uint8_t* base, uint32_t path);
 
+// the movie player plays a movie to its end before it returns: the game thread marks the call, so the renderer can
+// keep a movie's frames 4:3 (widescreen.cpp)
+void Started();
+void Ended();
+bool Playing();  // any thread
+
 }  // namespace movies

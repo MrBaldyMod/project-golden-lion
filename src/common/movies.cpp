@@ -1,6 +1,7 @@
 // Skipping the boot movies (movies.h).
 #include "movies.h"
 
+#include <atomic>
 #include <cstring>
 
 #include "core/log.h"
@@ -8,6 +9,14 @@
 namespace movies {
 
 bool g_skip_intros = false;
+
+namespace {
+std::atomic<int> g_playing{0};
+}
+
+void Started() { g_playing.fetch_add(1, std::memory_order_relaxed); }
+void Ended() { g_playing.fetch_sub(1, std::memory_order_relaxed); }
+bool Playing() { return g_playing.load(std::memory_order_relaxed) > 0; }
 
 void Opening(uint8_t* base, uint32_t path) {
     if (!g_skip_intros || !path) return;

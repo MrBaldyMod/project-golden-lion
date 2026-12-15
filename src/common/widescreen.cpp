@@ -15,6 +15,7 @@
 #include "gpu/ext.h"
 #include "kernel/kernel.h"
 #include "lighting.h"
+#include "movies.h"
 #include "smaa.h"
 
 namespace widescreen {
@@ -32,6 +33,7 @@ constexpr float kLeftMargin = 0.1f;             // of the width: the HUD's left 
 
 std::atomic<int64_t> g_camera_ms{-1000000};
 std::atomic<float> g_shown{kNarrow};  // the shape the last frame was shown at
+std::atomic<bool> g_stretched{false};  // ... with its 4:3 picture stretched to it whole (menus, loading screens)
 
 int64_t NowMs() {
     using namespace std::chrono;
@@ -175,6 +177,7 @@ public:
             lighting::FrameDone();
             smaa::FrameDone();
             shown_wide_ = world_;
+            stretch_ = false;
             draws_ = 0;
             world_ = false;
             // read once a frame: the setting, the output's shape (a monitor lookup) and the game's state
@@ -185,11 +188,15 @@ public:
             edges_ = in_play_ && std::atomic_ref<bool>(g_hud_edges).load(std::memory_order_relaxed) &&
                      !kernel::G<uint8_t>(kPaused);
             if (!active) shown_wide_ = false;
+            // out of play the menus and loading screens fill the wide frame, their 4:3 picture stretched (until
+            // they have art of their own); movies keep the 4:3 shape
+            stretch_ = active && !shown_wide_ && !in_play_ && !movies::Playing();
+            g_stretched.store(stretch_, std::memory_order_relaxed);
         }
-        float shown = shown_wide_ ? aspect : kNarrow;
+        float shown = shown_wide_ || stretch_ ? aspect : kNarrow;
         if (shown != g_shown.load(std::memory_order_relaxed)) {
             g_shown.store(shown, std::memory_order_relaxed);
-            LOGR("widescreen: frames shown at %.3f", shown);
+            LOGR("widescreen: frames shown at %.3f%s", shown, stretch_ ? " (stretched)" : "");
         }
         return shown;
     }
@@ -203,6 +210,7 @@ private:
     float widen_ = 1.0f;
     bool world_ = false;       // this frame drew the 3D world in play: shown wide, its 2D squeezed
     bool shown_wide_ = false;  // the last frame's world_
+    bool stretch_ = false;     // the last frame is out of play and not a movie: stretched to the wide frame
     uint64_t draws_ = 0;       // since the last present
     uint32_t frame_w_ = 0, frame_h_ = 0;
 };
@@ -223,10 +231,11 @@ float Widen() { return Enabled() && app::Widescreen() ? kWide / kNarrow : 1.0f; 
 void CameraSet() { g_camera_ms.store(NowMs(), std::memory_order_relaxed); }
 
 Rect Picture(float w, float h) {
-    // the shown frame fitted into the window as BlitFrame does, then its middle 4:3: the whole frame when shown 4:3,
-    // the part the 2D is squeezed into when shown wide
+    // the shown frame fitted into the window as BlitFrame does, then its middle 4:3: the whole frame when shown 4:3
+    // or stretched, the part the 2D is squeezed into when shown wide
     float aspect = g_shown.load(std::memory_order_relaxed);
     float fw = std::min(w, h * aspect), fh = fw / aspect;
+    if (g_stretched.load(std::memory_order_relaxed)) return {(w - fw) / 2, (h - fh) / 2, fw, fh};
     float pw = fh * kNarrow;
     return {(w - pw) / 2, (h - fh) / 2, pw, fh};
 }
