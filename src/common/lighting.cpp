@@ -395,7 +395,7 @@ float4 rays(O i) : SV_Target {
 )";
 
 // the frame with the lights, the fog and the rays: t2 the rays and the lights' glow in the fog (half size, filtered,
-// coloured already); spare (unused, k[20..23]); fogc the fog's colour and its density a unit; fogp: start, rays on, ambient occlusion on (in t2's a),
+// coloured already); aof: the occlusion's fade, x units from the eye where it is gone (from half that, 0 none); fogc the fog's colour and its density a unit; fogp: start, rays on, ambient occlusion on (in t2's a),
 // the occlusion alone shown (check view);
 // lp: light count, strength, lift; vp0, vp1, vp3: the view x projection's x, y and w rows; cs: contact shadow
 // strength (0 off), length (units), thickness (units), from the half-size pass (t3) when w is on; vf: the height fog (density, falloff, base height, units of it
@@ -404,7 +404,7 @@ float4 rays(O i) : SV_Target {
 // the frame's size
 const char* kCompositeBody = R"(
 cbuffer P : register(b1) {
-    float4 inv[4]; float4 opt; float4 spare; float4 fogc; float4 fogp; float4 lp; float4 vp0; float4 vp1; float4 vp3;
+    float4 inv[4]; float4 opt; float4 aof; float4 fogc; float4 fogp; float4 lp; float4 vp0; float4 vp1; float4 vp3;
     float4 cs; float4 vf; float4 vfc; float4 lt[128];
 };
 Texture2D raytex : register(t2);
@@ -518,6 +518,11 @@ float Smoothed(Texture2D tex, int c, int2 px, float d) {
     return wsum > 0 ? sum / wsum : 1;
 }
 float Occlusion(int2 px, float d) { return Smoothed(raytex, 3, px, d); }
+// the occlusion faded with the distance: far off its few pixels a sample shade patchily, and the fog's edge shows it
+float FadedOcclusion(int2 px, float d, float3 w) {
+    float fade = aof.x > 0 ? saturate((aof.x - length(w - Eye(inv))) / (aof.x * 0.5)) : 1;
+    return fade > 0 ? lerp(1, Occlusion(px, d), fade) : 1;
+}
 // the rays and the glow at the pixel, from the half-size texels around it (as a filter would weigh them), each only
 // where its depth is the pixel's own: a plain filter gave a near object's edge the rays of the sky beside it, fringes
 // that crawled as the view moved (parallax). The sky matches the sky.
@@ -566,8 +571,8 @@ float4 composite(O i) : SV_Target {
     if (fogp.w > 0 && !(d > 0)) return float4(1, 1, 1, 1);
     if (d > 0) {
         float3 w = WorldAt(inv, px, d, opt.yz);
-        if (fogp.w > 0) return float4(Occlusion(px, d).xxx, 1);  // the occlusion check view
-        if (fogp.z > 0) col.rgb *= Occlusion(px, d);  // the baked light, before the lights add theirs
+        if (fogp.w > 0) return float4(FadedOcclusion(px, d, w).xxx, 1);  // the occlusion check view
+        if (fogp.z > 0) col.rgb *= FadedOcclusion(px, d, w);  // the baked light, before the lights add theirs
         if (lp.x > 0) {
             float3 plain;
             float3 light = Lit(px, w, axis, cs.w <= 0, px, plain);
@@ -714,6 +719,7 @@ const char* kHeader = R"(# Atmosphere per level (docs/lighting.md): god rays and
 #   ao                  ambient occlusion strength: corners, creases and the ground under things darkened, drawn
 #                       while ssao = true in settings.toml (0 none)
 #   ao_radius           units (metres) around each point that shade it
+#   ao_distance         units from the eye where it has faded out, from half that (0 no limit)
 #   shadows             contact shadow strength (0 to 1): something on screen between a pixel and a dynamic light
 #                       or lamp takes that light away, drawn while contact_shadows = true in settings.toml
 #   shadows_length      units from each pixel toward its light that are looked along
@@ -756,6 +762,7 @@ void ReadParams(const toml::table& t, Params& p) {
     f("lights_range", p.lights_range);
     f("ao", p.ao);
     f("ao_radius", p.ao_radius);
+    f("ao_distance", p.ao_distance);
     f("shadows", p.shadows);
     f("shadows_length", p.shadows_length);
     f("vfog", p.vfog);
@@ -794,12 +801,12 @@ std::string WriteParams(const Params& p) {
     std::snprintf(b, sizeof(b),
                   "sun_yaw = %.1f\nsun_pitch = %.1f\nsun_colour = \"%06X\"\nrays = %.3g\nrays_length = %.3g\n"
                   "rays_decay = %.4g\nrays_threshold = %.3g\nrays_reach = %.0f\nrays_air = %.3g\nsun_glow = %.3g\nsun_size = %.3g\nfog = %.3g\n"
-                  "fog_start = %.3g\nfog_colour = \"%06X\"\nlights = %.3g\nlights_range = %.3g\nao = %.3g\nao_radius = %.3g\n"
+                  "fog_start = %.3g\nfog_colour = \"%06X\"\nlights = %.3g\nlights_range = %.3g\nao = %.3g\nao_radius = %.3g\nao_distance = %.3g\n"
                   "shadows = %.3g\nshadows_length = %.3g\nvfog = %.3g\nvfog_height = %.2f\nvfog_falloff = %.3g\n"
                   "vfog_colour = \"%06X\"\nvfog_glow = %.3g\nvfog_forward = %.3g\nvfog_water = %.2f\n",
                   p.sun_yaw, p.sun_pitch, p.sun_colour, p.rays, p.rays_length, p.rays_decay, p.rays_threshold,
                   p.rays_reach, p.rays_air, p.sun_glow, p.sun_size, p.fog, p.fog_start, p.fog_colour, p.lights, p.lights_range, p.ao,
-                  p.ao_radius, p.shadows, p.shadows_length, p.vfog, p.vfog_height, p.vfog_falloff, p.vfog_colour,
+                  p.ao_radius, p.ao_distance, p.shadows, p.shadows_length, p.vfog, p.vfog_height, p.vfog_falloff, p.vfog_colour,
                   p.vfog_glow, p.vfog_forward, p.vfog_water);
     std::string text = b;
     if (!p.lamps.empty()) {
@@ -1203,6 +1210,7 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const 
     Rgb(p.fog_colour, k + 24);
     k[27] = std::max(p.fog, 0.0f) / 100.0f;
     k[28] = p.fog_start;
+    k[20] = std::max(p.ao_distance, 0.0f);
     k[29] = rays || glow ? 1.0f : 0.0f;
     k[30] = ao ? 1.0f : 0.0f;
     k[31] = ao && f.view == kOcclusion ? 1.0f : 0.0f;

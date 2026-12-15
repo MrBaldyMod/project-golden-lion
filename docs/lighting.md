@@ -221,6 +221,10 @@ in the world shrinks in step. Holding only the screen radius left the full world
 the eye (a door jamb walked past, the floor when crouched) everything shaded at full weight, dark patches that
 moved with the view. The dev build's F4 "occlusion" view shows the blurred occlusion alone (white open, black shut).
 
+Far off, the radius covers only a few pixels on screen and the samples shade patchily, which shows where the
+distance fog starts. The composite fades the occlusion by distance from the eye: full up to half of `ao_distance`
+(per level, default 100 units, 0 no limit), none at `ao_distance`. The F4 view shows it faded.
+
 Normals near the eye: a normal is the cross product of the steps to the neighbouring pixels, and one too short to
 use faces the eye instead. That test was a fixed floor (squared length 1e-12); at 2560x1440 neighbours within about
 1.5 m of the eye are under a millimetre apart, so every normal there failed it. Facing the eye, a floor up close

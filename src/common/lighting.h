@@ -63,6 +63,7 @@ struct Params {
     float lights_range = 1;              // times each light's own radius
     float ao = 1;                        // ambient occlusion strength, 0 none
     float ao_radius = 1;                 // units around a point that shade it
+    float ao_distance = 100;             // units from the eye where it has faded out (from half that), 0 no limit
     float shadows = 1;                   // contact shadow strength, 0 none (1: a blocked light is gone)
     float shadows_length = 3;            // units from each pixel toward its light that are looked along
     float vfog = 0;                      // volumetric (height) fog density a unit at its base, 0 none

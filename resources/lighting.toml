@@ -22,6 +22,7 @@
 #   ao                  ambient occlusion strength: corners, creases and the ground under things darkened, drawn
 #                       while ssao = true in settings.toml (0 none)
 #   ao_radius           units (metres) around each point that shade it
+#   ao_distance         units from the eye where it has faded out, from half that (0 no limit)
 #   shadows             contact shadow strength (0 to 1): something on screen between a pixel and a dynamic light
 #                       or lamp takes that light away, drawn while contact_shadows = true in settings.toml
 #   shadows_length      units from each pixel toward its light that are looked along
@@ -57,6 +58,7 @@ lights = 1
 lights_range = 1
 ao = 1
 ao_radius = 1
+ao_distance = 100
 shadows = 1
 shadows_length = 3
 vfog = 0
@@ -86,6 +88,7 @@ lights = 1
 lights_range = 1
 ao = 1
 ao_radius = 1
+ao_distance = 100
 shadows = 1
 shadows_length = 3
 vfog = 0
@@ -115,6 +118,7 @@ lights = 1
 lights_range = 1
 ao = 1
 ao_radius = 1
+ao_distance = 100
 shadows = 1
 shadows_length = 3
 vfog = 0.01
@@ -170,6 +174,7 @@ lights = 1
 lights_range = 1
 ao = 1
 ao_radius = 1
+ao_distance = 100
 shadows = 1
 shadows_length = 4
 vfog = 0.035
@@ -199,6 +204,37 @@ lights = 1
 lights_range = 1
 ao = 1
 ao_radius = 1
+ao_distance = 100
+shadows = 1
+shadows_length = 3
+vfog = 0
+vfog_height = 0.00
+vfog_falloff = 0.2
+vfog_colour = "8C96A0"
+vfog_glow = 1
+vfog_forward = 0.4
+vfog_water = -100000.00
+
+[level."6_1"]
+sun_yaw = 45.0
+sun_pitch = 35.0
+sun_colour = "FFE2B0"
+rays = 0
+rays_length = 0.85
+rays_decay = 0.96
+rays_threshold = 0.55
+rays_reach = 120
+rays_air = 25
+sun_glow = 0
+sun_size = 0.08
+fog = 0
+fog_start = 10
+fog_colour = "8C96A0"
+lights = 1
+lights_range = 1
+ao = 1
+ao_radius = 1
+ao_distance = 100
 shadows = 1
 shadows_length = 3
 vfog = 0
@@ -228,6 +264,7 @@ lights = 1
 lights_range = 1
 ao = 1
 ao_radius = 1
+ao_distance = 100
 shadows = 1
 shadows_length = 3
 vfog = 0
