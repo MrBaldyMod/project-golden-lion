@@ -51,6 +51,16 @@ level shows them only once it has been tuned.
 The dev build's editor (F2) changes the current level's values live. V puts the sun where you look, and Enter saves
 the level's table.
 
+God ray fixes: hairline cracks between a wall's polygons have no depth and counted as sky, so each threw a streak
+over the wall; a pixel now shines only when the pixels 3 away across and down are sky too. And the rays are light in
+the air between the eye and the surface: a surface takes 1 - exp(-distance / `rays_air`) of them (per level,
+default 25 units; 8 still streaked as near walls slid past the sky gaps behind them while walking), so a wall close by
+doesn't get rays from the sky beyond its edge streaked over it. The composite takes the half-size rays (and the fog's glow) only from texels at
+the pixel's own depth (the 2 x 2 a filter would use; the nearest when none match): a plain filter gave near objects'
+edges the sky's rays, fringes that crawled while walking (parallax). The sky test (5 depth loads with the crack check, and
+the colour) is made once a half-size texel in a pass of its own (`sky`, bright colour + a sky flag) before the rays,
+which read one texel a step: a view of mostly sky or open water (no depth) had cost 6 loads at each of 48 steps.
+
 ## The game's lights
 
 The game makes short-lived lights for explosions (`0x970CE`, light `0x9BCE1511`, placed a little above the blast),
@@ -123,7 +133,8 @@ The levels have hairline cracks between polygons (1-2 pixels with no depth, or f
 they showed as black lines next to a strongly lit wall. A pixel farther than both its neighbours on an axis (across,
 down or a diagonal; both sides within 10% of each other and at least 2% nearer than it) takes their mean depth (a
 plane's stored depth is linear across the screen), the neighbour's normal and the neighbourhood's colour. Fog uses
-the filled depth too. The F4 normals view shows filled pixels in magenta.
+the filled depth too. The F4 normals view shows filled pixels in magenta. A pixel with nothing nearer 2 pixels away across and down
+(open sky) skips the search.
 
 Depth precision: the inverse view x projection takes the clip z/w, which is 1 - d for the stored d. Computing 1 - d
 in the shader and then the inverse's rows (whose near-plane terms are large and nearly cancel) lost most of d's
@@ -147,6 +158,30 @@ colour, radius, strength and flicker follow the level's rows. The chosen lamp pu
 The baked light under a lamp is lit again, so keep them soft; their gain is on what moves through them (soldiers).
 Like the other lights they shine through walls within their radius.
 
+## Volumetric fog
+
+`volumetric_fog` in settings.toml and PC Options > Experimental (default off); per level in lighting.toml and the F2
+editor: `vfog` (density a unit at the base, 0 none), `vfog_height` (the base's world z; H in the editor puts it at
+your feet), `vfog_falloff` (how fast it thins above the base; below it thickens, up to 8 times), `vfog_colour`,
+`vfog_glow`, `vfog_forward`. Separate from the atmosphere's distance fog, which stays as it was.
+
+- What it hides: in the composite, full size (so edges stay sharp), the fog between the eye and each pixel in closed
+  form for an exponential with height; the pixel goes toward `vfog_colour` by that much. The sky counts 150 units of
+  fog, so the horizon fades into it and looking up clears it. Drawn after the lights and the distance fog.
+- The glow: in the half-size pass (rgb, with the god rays; occlusion stays in alpha), for each dynamic light or lamp
+  whose radius the view line crosses, 6 steps over that stretch: the light's falloff as on the surfaces, the fog's
+  density there, what of it reaches the eye, and more when looking toward the light (Henyey-Greenstein,
+  `vfog_forward`; 1 all round at 0). Scaled by `vfog_glow` and the level's `lights`; needs dynamic lights on. The
+  rays pass now colours its own output (the rays' colour moved there from the composite).
+- Water: the water's surface writes no depth, so the view line ran on to the bottom through the fog, which lit the
+  water up and hid it. `vfog_water` (the water's world z; W in the editor sets it where you aim; -100000, no water,
+  by default) ends the fog and the glow where the line goes under it, and with the eye under the water there is
+  none. One flat height a level.
+- Not blocked: the glow around a light isn't stopped by walls (no shadows in the air); keep radii modest.
+- Cost: each pixel loops over the frame's lights. Lights whose radius reaches none of the view (the four side planes
+  of the view x projection, which also leave out what is behind the eye) are dropped on the CPU before the 64 are
+  picked; the dev overlay and editor show how many. Many lamps in view at once still cost: one lamp for a cluster.
+
 ## Contact shadows
 
 `contact_shadows` in settings.toml and PC Options > Experimental > Shadows, under Dynamic lights (default off); per level
@@ -156,7 +191,13 @@ light that would show on a pixel (dynamic lights and lamps) is checked along the
 pattern; the line starts lifted off the pixel's surface along its normal (1 cm plus 0.4% of the distance). Each step
 is put on the screen with the view x projection; when the frame's surface there is nearer the eye than the step by
 more than a bias (2 cm + 1%) and less than a thickness (0.5 units + 2%), something stands in the way and the light
-there is cut by `shadows`. A step only just in the way (near the bias or the thickness) counts partly: with all or
+there is cut by `shadows`. The cost is 16 steps a light, so only the two strongest lights on a pixel get their own
+check; the rest share one toward their middle, weighted by how much each adds (a cluster of lamps is close to one light
+there): at most 3 checks a pixel, which a room of lamps had made the costliest part of the lighting. That was still the costliest part, so the checks run in a pass of their own at half size
+(a quarter of the pixels): each texel keeps how much of its light gets through, weighed by the lights' brightness
+(`R16_FLOAT`, the pass's fourth texture, t3), and the composite multiplies the pixel's light by it, averaged over the
+4 x 4 texels around it at the pixel's own depth like the occlusion (which also evens out the steps' 4 x 4 start
+pattern). A step only just in the way (near the bias or the thickness) counts partly: with all or
 nothing, the steps' different starts showed as dotted shadow edges. Only what is on screen can cast: a step off the frame ends the look, and the first-person
 weapon is drawn after the pass, so it casts none.
 

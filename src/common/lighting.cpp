@@ -65,6 +65,7 @@ bool g_atmosphere = false;
 bool g_lights = false;
 bool g_ssao = false;
 bool g_shadows = false;
+bool g_vfog = false;
 bool g_editing = false;
 int g_check_view = kOff;
 int g_lamp_selected = -1;
@@ -82,6 +83,7 @@ constexpr uint32_t kMission = 0x2FA434, kLevelNumber = 0x2FA438;
 constexpr int kCandidates = 8;
 constexpr float kPi = 3.14159265f;
 constexpr DXGI_FORMAT kRaysFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+constexpr DXGI_FORMAT kShadowFormat = DXGI_FORMAT_R16_FLOAT;
 // the light manager's lists of live lights (heads), the next light at +0xA0
 constexpr uint32_t kLightLists[2] = {0x19A22C, 0x19A240};
 constexpr uint32_t kLightNext = 0xA0, kLightPlace = 0x60, kLightColour = 0x70, kLightRadius = 0x84;
@@ -91,6 +93,7 @@ constexpr float kAoMostAcross = 0.08f;  // the occlusion's radius on screen at m
 constexpr float kMergeDistance = 0.5f;  // lights closer than this are drawn as one (the windmill's flame bursts)
 constexpr float kShadowThickness = 0.5f;  // units in front of a light's line that still block it (more far off)
 constexpr float kLightLift = 0.08f;  // added to the pixel's colour before the light multiplies it
+constexpr float kFogSky = 150;      // units of height fog in front of the sky
 // our own lights: muzzle flashes (each shot, 0x99596) and explosions (new particle systems by record id)
 constexpr uint32_t kWeaponOwner = 0x300;      // weapon: the soldier holding it
 constexpr uint32_t kWeaponType = 0x2E4;       // weapon: its type (the player's slot); 33 and 34 are grenades
@@ -136,7 +139,6 @@ constexpr float kEnemyMuzzleRadius = 2.5f;  // other soldiers' flashes reach hal
 const char* kCommonHlsl = R"(
 Texture2D<float> depth : register(t0);
 Texture2D scene : register(t1);
-SamplerState ls : register(s0);
 struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };
 O vs(uint id : SV_VertexID) {
     O o;
@@ -159,6 +161,10 @@ float3 World(float4 m[4], int2 px, float2 size) { return WorldAt(m, px, Depth(px
 float Filled(int2 px, float2 size, out int2 axis) {
     float d = Depth(px, size);
     axis = int2(0, 0);
+    // open sky (or anything with no nearer pixel 2 away across and down): no crack; a crack 1-2 pixels wide has
+    // surface on one of them
+    if (!(max(max(Depth(px + int2(2, 0), size), Depth(px - int2(2, 0), size)),
+              max(Depth(px + int2(0, 2), size), Depth(px - int2(0, 2), size))) > d)) return d;
     static const int2 kAxes[4] = {int2(1, 0), int2(0, 1), int2(1, 1), int2(1, -1)};
     [unroll] for (int s = 1; s <= 2; s++) {
         [unroll] for (int k = 0; k < 4; k++) {
@@ -173,6 +179,23 @@ float Filled(int2 px, float2 size, out int2 axis) {
         }
     }
     return d;
+}
+// the height fog (f: density a unit at the base height, how fast it thins above it, the base height): denser below the
+// base, up to 8 times
+float FogDensity(float4 f, float z) { return f.x * exp(clamp(-f.y * (z - f.z), -30, 2.08)); }
+// the fog between a and b (optical depth), in closed form for the exponential with height (the cap below the base
+// left out but for the start point's density)
+float FogDepth(float4 f, float3 a, float3 b) {
+    float k = f.y * (b.z - a.z);
+    float along = abs(k) > 1e-4 ? (1 - exp(-clamp(k, -30, 30))) / k : 1;
+    return min(FogDensity(f, a.z) * length(b - a) * max(along, 0), 60);
+}
+// how much of the line from e (direction v, length len) is above the water at height wz: none with the eye under it,
+// up to where it goes in from above. The fog is air's: the water's surface writes no depth, so the line ran on to
+// the bottom through fog that lit the water up
+float AboveWater(float3 e, float3 v, float len, float wz) {
+    if (e.z <= wz) return 0;
+    return v.z < -1e-6 ? min(len, (e.z - wz) / -v.z) : len;
 }
 // the eye: its clip position is (0, 0, z, 0)
 float3 Eye(float4 m[4]) {
@@ -234,20 +257,39 @@ float4 check(O i) : SV_Target {
 // the half-size pass: god rays in rgb, ambient occlusion in a. sun.xy the sun's place (0..1 of the frame), sun.z the
 // rays' strength faded by where it is, sun.w the frame's width over height; ray: length, decay, threshold, glow;
 // size: the frame's size, the sun's radius, rays on; inv: the inverse view x projection (taking the stored depth);
-// vp0, vp3: the view x projection's x and w rows; ao: strength, radius (units), most pixels across, on
+// vp0, vp3: the view x projection's x and w rows; ao: strength, radius (units), most pixels across, on;
+// sunc: the rays' colour times strength; vf: the height fog (density, falloff, base height) and the lights' glow in
+// it; vg: the glow's forward bias, light count, units of fog in front of the sky, glow on; rx: units of air in front
+// of a surface for 63% of the rays on it; lt: the lights
 const char* kRaysBody = R"(
-cbuffer P : register(b1) { float4 sun; float4 ray; float4 size; float4 inv[4]; float4 vp0; float4 vp3; float4 ao; };
+cbuffer P : register(b1) {
+    float4 sun; float4 ray; float4 size; float4 inv[4]; float4 vp0; float4 vp3; float4 ao; float4 sunc; float4 vf;
+    float4 vg; float4 rx; float4 lt[128];
+};
 static const int kSteps = 48;
-float3 Shine(float2 uv) {
-    int2 px = int2(uv * size.xy);
-    if (any(px < 0) || any(px >= int2(size.xy))) return 0;
+Texture2D skytex : register(t2);  // the sky pass's texels: the bright sky's colour, a 1 where sky
+// the sky's colour at a full size pixel where bright enough to throw rays, a 1 where it's sky (0 none); the sky pass
+// keeps it at half size for the rays' steps (6 loads a step else, the most of a sky view's cost)
+float4 SkyAt(int2 px) {
     if (Depth(px, size.xy) > 0) return 0;  // something in front of the sky
+    // a hairline crack between a wall's polygons shows the sky too: sky only where the pixels 3 away across and down
+    // are sky as well (a crack is 1-2 pixels wide), else each crack threw a streak across the wall
+    static const int2 kAround[4] = {int2(3, 0), int2(-3, 0), int2(0, 3), int2(0, -3)};
+    [unroll] for (int a = 0; a < 4; a++)
+        if (Depth(px + kAround[a], size.xy) > 0) return 0;
     float3 c = scene.Load(int3(px, 0)).rgb;
     float l = max(c.r, max(c.g, c.b));
     float s = saturate((l - ray.z) / max(1 - ray.z, 1e-3));
+    return float4(c * s, 1);
+}
+float4 sky(O i) : SV_Target { return SkyAt(int2(i.p.xy) * 2); }
+// what the sky throws at a step (uv over the frame): its bright colour, and the sun's glow where it's sky
+float3 Shine(float2 uv) {
+    int2 half_size = max(int2(size.xy) >> 1, int2(1, 1));
+    float4 t = skytex.Load(int3(clamp(int2(uv * half_size), int2(0, 0), half_size - 1), 0));
     float2 dv = (uv - sun.xy) * float2(sun.w, 1);
     float g = ray.w * pow(saturate(1 - length(dv) / max(size.z, 1e-3)), 2);
-    return c * s + g;
+    return t.rgb + t.a * g;
 }
 static const int kAoSamples = 12;
 // the samples' turn and spacing per half-size pixel, from a 4 x 4 ordered pattern: the composite's blur covers
@@ -284,11 +326,57 @@ float Ambient(int2 px, int2 hp) {
     }
     return saturate(1 - ao.x * 2 * sum / kAoSamples);
 }
+static const int kGlowSteps = 6;
+// the light the fog throws toward the eye along the line from e (direction v, length len): each light's stretch of the
+// line inside its radius, a few steps, its falloff as on the surfaces, more when looking toward it (Henyey-Greenstein
+// with vg.x, 1 for all angles at 0), the fog's density there and what of it reaches the eye
+float3 Glow(float3 e, float3 v, float len) {
+    float3 sum = 0;
+    float g = vg.x;
+    int count = (int)vg.y;
+    for (int k = 0; k < count; k++) {
+        float4 a = lt[k * 2];
+        float3 oc = e - a.xyz;
+        float b = dot(oc, v), c = dot(oc, oc) - a.w * a.w, h = b * b - c;
+        if (!(h > 0)) continue;
+        h = sqrt(h);
+        float t0 = max(-b - h, 0), t1 = min(-b + h, len);
+        if (!(t1 > t0)) continue;
+        float seg = (t1 - t0) / kGlowSteps;
+        float acc = 0;
+        [loop] for (int s = 0; s < kGlowSteps; s++) {
+            float3 q = e + v * (t0 + (s + 0.5) * seg);
+            float3 to = a.xyz - q;
+            float r = length(to);
+            float fall = saturate(1 - r / a.w);
+            float cosv = dot(v, to / max(r, 1e-3));
+            float phase = (1 - g * g) / pow(max(1 + g * g - 2 * g * cosv, 1e-4), 1.5);
+            acc += fall * fall * phase * FogDensity(vf, q.z) * exp(-FogDepth(vf, e, q));
+        }
+        sum += lt[k * 2 + 1].rgb * acc * seg;
+    }
+    return sum * vf.w;
+}
 float4 rays(O i) : SV_Target {
     // each pixel starts a little along its first step (a hash of the pixel), so the steps don't show as bands
     float j = frac(52.9829189 * frac(dot(i.p.xy, float2(0.06711056, 0.00583715))));
-    float occ = ao.w > 0 ? Ambient(int2(i.p.xy) * 2, int2(i.p.xy)) : 1;
-    if (!(size.w > 0)) return float4(0, 0, 0, occ);
+    int2 px = int2(i.p.xy) * 2;
+    float occ = ao.w > 0 ? Ambient(px, int2(i.p.xy)) : 1;
+    float3 light = 0;
+    float d = Depth(px, size.xy);
+    float3 e = Eye(inv);
+    float3 to = (d > 0 ? WorldAt(inv, px, d, size.xy) : WorldAt(inv, px, 0.5, size.xy)) - e;
+    float len = d > 0 ? length(to) : vg.z;
+    if (vg.w > 0) {
+        float3 v = to / max(length(to), 1e-6);
+        float3 g = Glow(e, v, AboveWater(e, v, len, rx.y));
+        if (all(g >= 0) && all(g < 1e4)) light = g;
+    }
+    if (!(size.w > 0)) return float4(light, occ);
+    // the rays are light in the air between the eye and the surface: a wall close by has little air in front of it,
+    // so it takes little of them (else rays from the sky beyond its edge streaked over it)
+    float air = d > 0 ? 1 - exp(-len / max(rx.x, 0.1)) : 1;
+    if (!(air >= 0 && air <= 1)) air = 1;
     float2 step = (sun.xy - i.uv) * ray.x / kSteps;
     float2 uv = i.uv + step * j;
     float3 acc = 0;
@@ -301,22 +389,25 @@ float4 rays(O i) : SV_Target {
         w *= ray.y;
         uv += step;
     }
-    return float4(total > 0 ? acc / total * sun.z : 0, occ);
+    return float4(light + (total > 0 ? acc / total * sun.z * air : 0) * sunc.rgb, occ);
 }
 )";
 
-// the frame with the lights, the fog and the rays: t2 the rays (half size, filtered); sunc the rays' colour times
-// strength; fogc the fog's colour and its density a unit; fogp: start, rays on, ambient occlusion on (in t2's a),
+// the frame with the lights, the fog and the rays: t2 the rays and the lights' glow in the fog (half size, filtered,
+// coloured already); spare (unused, k[20..23]); fogc the fog's colour and its density a unit; fogp: start, rays on, ambient occlusion on (in t2's a),
 // the occlusion alone shown (check view);
 // lp: light count, strength, lift; vp0, vp1, vp3: the view x projection's x, y and w rows; cs: contact shadow
-// strength (0 off), length (units), thickness (units);
-// lt: each light's place and radius, then its colour; opt.yz the frame's size
+// strength (0 off), length (units), thickness (units), from the half-size pass (t3) when w is on; vf: the height fog (density, falloff, base height, units of it
+// in front of the sky); vfc: its colour, on;
+// lt: each light's place and radius, then its colour; opt.x the water's height (no height fog under it), opt.yz
+// the frame's size
 const char* kCompositeBody = R"(
 cbuffer P : register(b1) {
-    float4 inv[4]; float4 opt; float4 sunc; float4 fogc; float4 fogp; float4 lp; float4 vp0; float4 vp1; float4 vp3;
-    float4 cs; float4 lt[128];
+    float4 inv[4]; float4 opt; float4 spare; float4 fogc; float4 fogp; float4 lp; float4 vp0; float4 vp1; float4 vp3;
+    float4 cs; float4 vf; float4 vfc; float4 lt[128];
 };
 Texture2D raytex : register(t2);
+Texture2D shadowtex : register(t3);  // the half-size shadow pass's factor (cs.w on)
 static const int kShadowSteps = 16;
 static const float kShadowTurn[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 // how much of a light reaches the point w: 1 all, down to 1 - cs.x when something on screen stands between them. The line
@@ -348,14 +439,22 @@ float Shadow(float3 o, float3 l, float dist, float j) {
     }
     return 1 - cs.x * hit;
 }
-// a crack pixel (axis != 0) takes the normal of the surface beside it: its own neighbours along the crack are cracks
-float3 Lit(int2 px, float3 w, int2 axis) {
+// a crack pixel (axis != 0) takes the normal of the surface beside it: its own neighbours along the crack are cracks.
+// shade: with the contact shadows (else plain, the half-size shadow pass's factor is applied after); turn: the pixel
+// the shadow steps' start pattern is taken from; plain: the light without shadows
+float3 Lit(int2 px, float3 w, int2 axis, bool shade, int2 turn, out float3 plain) {
     int2 at = px + axis;
     float3 n = Normal(inv, at, any(axis != 0) ? World(inv, at, opt.yz) : w, opt.yz);
     float eye_w = dot(vp3, float4(w, 1));
     float3 o = w + n * (0.01 + 0.004 * eye_w);
-    float j = (kShadowTurn[(px.y & 3) * 4 + (px.x & 3)] + 0.5) / 16;
-    float3 sum = 0;
+    float j = (kShadowTurn[(turn.y & 3) * 4 + (turn.x & 3)] + 0.5) / 16;
+    // shadows cost 16 steps a light, so only the two strongest lights on the pixel get their own; the rest share one,
+    // toward their middle weighted by how much each adds (a cluster of lamps is close to one light there)
+    float3 top[2] = {float3(0, 0, 0), float3(0, 0, 0)};
+    float topv[2] = {0, 0};
+    float3 topd[2] = {float3(0, 0, 0), float3(0, 0, 0)};
+    float3 rest = 0, restp = 0;
+    float restv = 0;
     int count = (int)lp.x;
     for (int k = 0; k < count; k++) {
         float4 a = lt[k * 2];
@@ -367,16 +466,42 @@ float3 Lit(int2 px, float3 w, int2 axis) {
         // facing the light, softened: the rebuilt normals are rough and the game's own lights are soft
         float facing = saturate(dot(n, d / max(dist, 1e-3)) * 0.75 + 0.25);
         float3 add = lt[k * 2 + 1].rgb * fall * fall * facing;
-        // only where the light would show: the steps cost
-        if (cs.x > 0 && max(add.r, max(add.g, add.b)) > 0.01) add *= Shadow(o, d / max(dist, 1e-3), dist, j);
-        sum += add;
+        float v = max(add.r, max(add.g, add.b));
+        // into the two strongest; the one pushed out goes to the rest
+        float3 out_add = add, out_d = d;
+        float out_v = v;
+        if (v > topv[0]) {
+            out_add = top[1]; out_d = topd[1]; out_v = topv[1];
+            top[1] = top[0]; topd[1] = topd[0]; topv[1] = topv[0];
+            top[0] = add; topd[0] = d; topv[0] = v;
+        } else if (v > topv[1]) {
+            out_add = top[1]; out_d = topd[1]; out_v = topv[1];
+            top[1] = add; topd[1] = d; topv[1] = v;
+        }
+        rest += out_add;
+        restp += (w + out_d) * out_v;
+        restv += out_v;
     }
-    return sum;
+    plain = top[0] + top[1] + rest;
+    if (!shade || !(cs.x > 0)) return plain;
+    // only where a light would show: the steps cost
+    [unroll] for (int t = 0; t < 2; t++) {
+        if (topv[t] > 0.01) {
+            float dist = length(topd[t]);
+            top[t] *= Shadow(o, topd[t] / max(dist, 1e-3), dist, j);
+        }
+    }
+    if (max(rest.r, max(rest.g, rest.b)) > 0.01 && restv > 0) {
+        float3 d = restp / restv - w;
+        float dist = length(d);
+        if (dist > 1e-3) rest *= Shadow(o, d / dist, dist, j);
+    }
+    return top[0] + top[1] + rest;
 }
 // the half-size occlusion around the pixel, averaged over the 4 x 4 texels centred on it (the samples' pattern
 // repeats every 4, so it cancels), each only where its depth is the pixel's own (within 3%): no darkening across an
 // object's edge
-float Occlusion(int2 px, float d) {
+float Smoothed(Texture2D tex, int c, int2 px, float d) {
     int2 half_size = max(int2(opt.yz) >> 1, int2(1, 1));
     int2 start = (px >> 1) - 2 + (px & 1);  // an even pixel's texels -2..1, an odd one's -1..2
     float sum = 0, wsum = 0;
@@ -385,11 +510,52 @@ float Occlusion(int2 px, float d) {
             int2 t = clamp(start + int2(x, y), int2(0, 0), half_size - 1);
             float td = Depth(t * 2, opt.yz);
             float wt = abs(td - d) <= d * 0.03 ? 1 : 0;
-            sum += raytex.Load(int3(t, 0)).a * wt;
+            sum += tex.Load(int3(t, 0))[c] * wt;
             wsum += wt;
         }
     }
     return wsum > 0 ? sum / wsum : 1;
+}
+float Occlusion(int2 px, float d) { return Smoothed(raytex, 3, px, d); }
+// the rays and the glow at the pixel, from the half-size texels around it (as a filter would weigh them), each only
+// where its depth is the pixel's own: a plain filter gave a near object's edge the rays of the sky beside it, fringes
+// that crawled as the view moved (parallax). The sky matches the sky.
+float3 RaysAt(int2 px, float d) {
+    int2 half_size = max(int2(opt.yz) >> 1, int2(1, 1));
+    float2 hp = (float2(px) + 0.5) * 0.5 - 0.5;  // the pixel's centre in half-size texels
+    int2 base = int2(floor(hp));
+    float2 f = hp - base;
+    float3 sum = 0;
+    float wsum = 0;
+    [unroll] for (int y = 0; y < 2; y++) {
+        [unroll] for (int x = 0; x < 2; x++) {
+            int2 t = clamp(base + int2(x, y), int2(0, 0), half_size - 1);
+            float td = Depth(t * 2, opt.yz);
+            bool same = d > 0 ? abs(td - d) <= d * 0.03 : !(td > 0);
+            float w = (x ? f.x : 1 - f.x) * (y ? f.y : 1 - f.y) + 1e-3;
+            if (!same) continue;
+            sum += raytex.Load(int3(t, 0)).rgb * w;
+            wsum += w;
+        }
+    }
+    // no texel at its depth (a sliver thinner than a half-size texel): the nearest one
+    return wsum > 0 ? sum / wsum : raytex.Load(int3(clamp(int2(hp + 0.5), int2(0, 0), half_size - 1), 0)).rgb;
+}
+// the contact shadows at half size, a quarter of the steps: how much of the pixel's light gets through them (its
+// lights weighed by their brightness), smoothed back to full size like the occlusion. The 4 x 4 start pattern
+// repeats every 4 texels, which that 4 x 4 average evens out
+float4 shadows(O i) : SV_Target {
+    int2 hp = int2(i.p.xy);
+    int2 px = hp * 2;
+    int2 axis;
+    float d = Filled(px, opt.yz, axis);
+    if (!(d > 0)) return 1;
+    float3 plain;
+    float3 lit = Lit(px, WorldAt(inv, px, d, opt.yz), axis, true, hp, plain);
+    float pv = max(plain.r, max(plain.g, plain.b));
+    float lv = max(lit.r, max(lit.g, lit.b));
+    float v = pv > 1e-4 ? saturate(lv / pv) : 1;
+    return float4(v >= 0 && v <= 1 ? v : 1, 0, 0, 1);
 }
 float4 composite(O i) : SV_Target {
     int2 px = int2(i.p.xy);
@@ -402,7 +568,9 @@ float4 composite(O i) : SV_Target {
         if (fogp.w > 0) return float4(Occlusion(px, d).xxx, 1);  // the occlusion check view
         if (fogp.z > 0) col.rgb *= Occlusion(px, d);  // the baked light, before the lights add theirs
         if (lp.x > 0) {
-            float3 light = Lit(px, w, axis);
+            float3 plain;
+            float3 light = Lit(px, w, axis, cs.w <= 0, px, plain);
+            if (cs.w > 0) light *= Smoothed(shadowtex, 0, px, d);
             // the surface's colour, half from its neighbourhood: a dark seam or gap in a texture isn't made to stand
             // out more as the light gets stronger
             float3 near = (scene.Load(int3(px + int2(2, 0), 0)).rgb + scene.Load(int3(px - int2(2, 0), 0)).rgb +
@@ -416,7 +584,17 @@ float4 composite(O i) : SV_Target {
             col.rgb = lerp(col.rgb, fogc.rgb, f);
         }
     }
-    if (fogp.y > 0) col.rgb += raytex.SampleLevel(ls, i.uv, 0).rgb * sunc.rgb;
+    if (vfc.w > 0 && fogp.w <= 0) {
+        // the height fog between the eye and the surface (the sky: vf.w units of it), its colour where it hides
+        float3 e = Eye(inv);
+        float3 to = (d > 0 ? WorldAt(inv, px, d, opt.yz) : WorldAt(inv, px, 0.5, opt.yz)) - e;
+        float3 v = to / max(length(to), 1e-6);
+        float len = AboveWater(e, v, d > 0 ? length(to) : vf.w, opt.x);
+        float t = exp(-FogDepth(vf, e, e + v * len));
+        if (t >= 0 && t <= 1) col.rgb = col.rgb * t + vfc.rgb * (1 - t);
+    }
+    // the rays and the lights' glow in the fog, coloured and faded already
+    if (fogp.y > 0) col.rgb += RaysAt(px, d);
     return col;
 }
 )";
@@ -522,6 +700,8 @@ const char* kHeader = R"(# Atmosphere per level (docs/lighting.md): god rays and
 #   rays_threshold      sky brightness (0 to 1) that shines
 #   rays_reach          degrees between the view and the sun where the rays are gone (fading over the last 30);
 #                       180 keeps them always
+#   rays_air            units of air in front of a surface for about two thirds of the rays on it: a wall close by
+#                       takes few (they streaked over near things as you walked), the distance and the sky all
 #   sun_glow            a bright disc at the sun added to what shines, for skies with no sun drawn (0 none)
 #   sun_size            its radius, of the screen height
 #   fog                 fog density, per 100 units past fog_start (0 none)
@@ -536,6 +716,15 @@ const char* kHeader = R"(# Atmosphere per level (docs/lighting.md): god rays and
 #   shadows             contact shadow strength (0 to 1): something on screen between a pixel and a dynamic light
 #                       or lamp takes that light away, drawn while contact_shadows = true in settings.toml
 #   shadows_length      units from each pixel toward its light that are looked along
+#   vfog                volumetric (height) fog: its density a unit at vfog_height, drawn while volumetric_fog =
+#                       true in settings.toml (0 none). It hides what is behind it in vfog_colour and glows around
+#                       the dynamic lights and lamps (with dynamic_lights on)
+#   vfog_height         world height (z) of its base: thicker below it (up to 8 times), thinner above
+#   vfog_falloff        how fast it thins above the base, a unit of height (0: the same at every height)
+#   vfog_colour         RRGGBB
+#   vfog_glow           how bright the lights glow in it (0 none)
+#   vfog_forward        how much more the glow shows looking toward a light (0 the same all round, to 0.95)
+#   vfog_water          world height (z) of the level's water: no fog under it (-100000, the default: no water)
 #   lamps               lights of our own that stay put, drawn with the dynamic lights (scaled by lights too):
 #                       { place = [x, y, z], colour = "RRGGBB", radius = units, strength = 1, flicker = 0 to 1 }
 #                       (flicker 0 steady, 1 a flame's); placed with the editor (L at the crosshair)
@@ -556,6 +745,7 @@ void ReadParams(const toml::table& t, Params& p) {
     f("rays_decay", p.rays_decay);
     f("rays_threshold", p.rays_threshold);
     f("rays_reach", p.rays_reach);
+    f("rays_air", p.rays_air);
     f("sun_glow", p.sun_glow);
     f("sun_size", p.sun_size);
     f("fog", p.fog);
@@ -567,6 +757,13 @@ void ReadParams(const toml::table& t, Params& p) {
     f("ao_radius", p.ao_radius);
     f("shadows", p.shadows);
     f("shadows_length", p.shadows_length);
+    f("vfog", p.vfog);
+    f("vfog_height", p.vfog_height);
+    f("vfog_falloff", p.vfog_falloff);
+    colour("vfog_colour", p.vfog_colour);
+    f("vfog_glow", p.vfog_glow);
+    f("vfog_forward", p.vfog_forward);
+    f("vfog_water", p.vfog_water);
     if (const toml::array* a = t["lamps"].as_array()) {
         p.lamps.clear();
         for (const toml::node& n : *a) {
@@ -595,12 +792,14 @@ std::string WriteParams(const Params& p) {
     char b[1024];
     std::snprintf(b, sizeof(b),
                   "sun_yaw = %.1f\nsun_pitch = %.1f\nsun_colour = \"%06X\"\nrays = %.3g\nrays_length = %.3g\n"
-                  "rays_decay = %.4g\nrays_threshold = %.3g\nrays_reach = %.0f\nsun_glow = %.3g\nsun_size = %.3g\nfog = %.3g\n"
+                  "rays_decay = %.4g\nrays_threshold = %.3g\nrays_reach = %.0f\nrays_air = %.3g\nsun_glow = %.3g\nsun_size = %.3g\nfog = %.3g\n"
                   "fog_start = %.3g\nfog_colour = \"%06X\"\nlights = %.3g\nlights_range = %.3g\nao = %.3g\nao_radius = %.3g\n"
-                  "shadows = %.3g\nshadows_length = %.3g\n",
+                  "shadows = %.3g\nshadows_length = %.3g\nvfog = %.3g\nvfog_height = %.2f\nvfog_falloff = %.3g\n"
+                  "vfog_colour = \"%06X\"\nvfog_glow = %.3g\nvfog_forward = %.3g\nvfog_water = %.2f\n",
                   p.sun_yaw, p.sun_pitch, p.sun_colour, p.rays, p.rays_length, p.rays_decay, p.rays_threshold,
-                  p.rays_reach, p.sun_glow, p.sun_size, p.fog, p.fog_start, p.fog_colour, p.lights, p.lights_range, p.ao,
-                  p.ao_radius, p.shadows, p.shadows_length);
+                  p.rays_reach, p.rays_air, p.sun_glow, p.sun_size, p.fog, p.fog_start, p.fog_colour, p.lights, p.lights_range, p.ao,
+                  p.ao_radius, p.shadows, p.shadows_length, p.vfog, p.vfog_height, p.vfog_falloff, p.vfog_colour,
+                  p.vfog_glow, p.vfog_forward, p.vfog_water);
     std::string text = b;
     if (!p.lamps.empty()) {
         text += "lamps = [\n";
@@ -718,9 +917,11 @@ int64_t g_log_ms = 0;
 std::atomic<uint64_t> g_stats{0};  // world_draws | matched << 24 | ran << 48 (packed for one store)
 std::atomic<uint32_t> g_stat_passes{0};
 std::atomic<uint32_t> g_stat_lights{0};
+std::atomic<uint32_t> g_stat_culled{0};
 uint32_t g_lights_drawn = 0;
+uint32_t g_lights_culled = 0;  // the frame's lights left out as outside the view
 
-// the half-size rays texture and its target view
+// a half-size texture of ours (the rays, the shadows) and its target view
 struct RaysTexture {
     ComPtr<ID3D12Resource> res;
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_RENDER_TARGET;
@@ -728,9 +929,10 @@ struct RaysTexture {
     uint32_t w = 0, h = 0;
 };
 RaysTexture g_rays;
+RaysTexture g_shadow;
+RaysTexture g_sky;
 
-bool EnsureRays(gpu::Context& c, uint32_t w, uint32_t h) {
-    RaysTexture& r = g_rays;
+bool EnsureTexture(gpu::Context& c, RaysTexture& r, DXGI_FORMAT format, const char* name, uint32_t w, uint32_t h) {
     if (r.res && r.w == w && r.h == h) return true;
     if (r.res) c.Release(std::move(r.res));
     r.res.Reset();
@@ -748,14 +950,14 @@ bool EnsureRays(gpu::Context& c, uint32_t w, uint32_t h) {
     td.Height = h;
     td.DepthOrArraySize = 1;
     td.MipLevels = 1;
-    td.Format = kRaysFormat;
+    td.Format = format;
     td.SampleDesc.Count = 1;
     td.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
     D3D12_CLEAR_VALUE cv{};
-    cv.Format = kRaysFormat;
+    cv.Format = format;
     r.state = D3D12_RESOURCE_STATE_RENDER_TARGET;
     if (FAILED(dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, r.state, &cv, IID_PPV_ARGS(&r.res)))) {
-        LOGR("lighting: could not make the %ux%u rays texture", w, h);
+        LOGR("lighting: could not make the %ux%u %s texture", w, h, name);
         return false;
     }
     dev->CreateRenderTargetView(r.res.Get(), nullptr, r.heap->GetCPUDescriptorHandleForHeapStart());
@@ -763,6 +965,7 @@ bool EnsureRays(gpu::Context& c, uint32_t w, uint32_t h) {
     r.h = h;
     return true;
 }
+bool EnsureRays(gpu::Context& c, uint32_t w, uint32_t h) { return EnsureTexture(c, g_rays, kRaysFormat, "rays", w, h); }
 
 void Count(const gpu::State& s) {
     float m[16];
@@ -849,36 +1052,30 @@ bool SunOnScreen(const float m[16], const Params& p, float uv[2], float& fade) {
     return true;
 }
 
+// the height fog for the shaders: density a unit at its base height, how fast it thins above it, the base height
+void FogConstants(const Params& p, float* k) {
+    k[0] = std::max(p.vfog, 0.0f);
+    k[1] = std::clamp(p.vfog_falloff, 0.0f, 10.0f);
+    k[2] = p.vfog_height;
+}
+
+// the lights for a shader: each one's place and radius, then its colour; the floats written
+uint32_t LightConstants(const std::vector<std::pair<float, const GameLight*>>& nearest, float range, float* k) {
+    for (size_t i = 0; i < nearest.size(); i++) {
+        const GameLight& l = *nearest[i].second;
+        float* o = k + i * 8;
+        std::memcpy(o, l.place, 12);
+        o[3] = l.radius * range;
+        std::memcpy(o + 4, l.colour, 12);
+    }
+    return uint32_t(nearest.size() * 8);
+}
+
 void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const float rows[16], ID3D12Resource* scene) {
     Frame& f = g_frame;
     const Params& p = f.params;
     gpu::Target& rt = *f.rt;
     DXGI_FORMAT dfmt = DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
-    float sun_uv[2] = {0.5f, 0.5f}, fade = 0;
-    bool rays = p.rays > 0 && SunOnScreen(vp, p, sun_uv, fade);
-    bool ao = p.ao > 0 && p.ao_radius > 0;
-    if ((rays || ao) && EnsureRays(c, std::max(1u, rt.w / 2), std::max(1u, rt.h / 2))) {
-        c.Transition(g_rays.res.Get(), g_rays.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        float k[40] = {sun_uv[0], sun_uv[1], fade, float(rt.w) / float(rt.h),
-                       std::clamp(p.rays_length, 0.05f, 1.0f), std::clamp(p.rays_decay, 0.5f, 1.0f),
-                       std::clamp(p.rays_threshold, 0.0f, 0.99f), std::max(p.sun_glow, 0.0f),
-                       float(rt.w), float(rt.h), std::max(p.sun_size, 0.001f), rays ? 1.0f : 0.0f};
-        std::memcpy(k + 12, rows, 16 * sizeof(float));
-        std::memcpy(k + 28, vp, 4 * sizeof(float));
-        std::memcpy(k + 32, vp + 12, 4 * sizeof(float));
-        k[36] = std::clamp(p.ao, 0.0f, 4.0f);
-        k[37] = std::clamp(p.ao_radius, 0.05f, 8.0f);
-        k[38] = float(rt.h) * kAoMostAcross;
-        k[39] = ao ? 1.0f : 0.0f;
-        ID3D12Resource* src[3] = {f.ds->res.Get(), scene, nullptr};
-        DXGI_FORMAT fmt[3] = {dfmt, rt.fmt, DXGI_FORMAT_UNKNOWN};
-        c.Pass(kRaysHlsl.c_str(), "rays", kRaysFormat, g_rays.heap->GetCPUDescriptorHandleForHeapStart(), g_rays.w,
-               g_rays.h, src, fmt, k, -1.0f, 40);
-        c.Transition(g_rays.res.Get(), g_rays.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        g_passes++;
-    } else {
-        rays = ao = false;
-    }
     // the lights nearest the eye, at most kMaxLights
     float eye[3] = {0, 0, 0};
     if (std::fabs(inv[14]) > 1e-12f)
@@ -914,7 +1111,28 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const 
         }
     }
     if (!merged.empty()) {
+        // the view's four side planes (w +- x, w +- y >= 0, which also keeps what is behind the eye out): a light
+        // whose radius reaches none of the view lights nothing seen and has no glow seen, so it doesn't take one of
+        // the 64 places or the shaders' time
+        float planes[4][4];
+        for (int i = 0; i < 4; i++) {
+            float sign = (i & 1) ? -1.0f : 1.0f;
+            const float* row = vp + (i < 2 ? 0 : 4);
+            for (int k = 0; k < 4; k++) planes[i][k] = vp[12 + k] + sign * row[k];
+        }
         for (const GameLight& l : merged) {
+            bool seen = true;
+            for (int i = 0; i < 4 && seen; i++) {
+                float n = std::sqrt(planes[i][0] * planes[i][0] + planes[i][1] * planes[i][1] + planes[i][2] * planes[i][2]);
+                if (!(n > 1e-12f)) continue;
+                float dist = (planes[i][0] * l.place[0] + planes[i][1] * l.place[1] + planes[i][2] * l.place[2] +
+                              planes[i][3]) / n;
+                seen = dist >= -l.radius * range;
+            }
+            if (!seen) {
+                g_lights_culled++;
+                continue;
+            }
             float d2 = 0;
             for (int i = 0; i < 3; i++) d2 += (l.place[i] - eye[i]) * (l.place[i] - eye[i]);
             nearest.push_back({d2, &l});
@@ -923,17 +1141,67 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const 
         if (nearest.size() > size_t(kMaxLights)) nearest.resize(kMaxLights);
     }
     g_lights_drawn = uint32_t(nearest.size());
-    if (!rays && !ao && !(p.fog > 0) && nearest.empty()) return;
-    float k[52 + kMaxLights * 8] = {};
+    float sun_uv[2] = {0.5f, 0.5f}, fade = 0;
+    bool rays = p.rays > 0 && SunOnScreen(vp, p, sun_uv, fade);
+    bool ao = p.ao > 0 && p.ao_radius > 0;
+    bool vfog = p.vfog > 0;
+    bool glow = vfog && p.vfog_glow > 0 && !nearest.empty();
+    if ((rays || ao || glow) && EnsureRays(c, std::max(1u, rt.w / 2), std::max(1u, rt.h / 2))) {
+        c.Transition(g_rays.res.Get(), g_rays.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        float k[56 + kMaxLights * 8] = {sun_uv[0], sun_uv[1], fade, float(rt.w) / float(rt.h),
+                       std::clamp(p.rays_length, 0.05f, 1.0f), std::clamp(p.rays_decay, 0.5f, 1.0f),
+                       std::clamp(p.rays_threshold, 0.0f, 0.99f), std::max(p.sun_glow, 0.0f),
+                       float(rt.w), float(rt.h), std::max(p.sun_size, 0.001f), rays ? 1.0f : 0.0f};
+        std::memcpy(k + 12, rows, 16 * sizeof(float));
+        std::memcpy(k + 28, vp, 4 * sizeof(float));
+        std::memcpy(k + 32, vp + 12, 4 * sizeof(float));
+        k[36] = std::clamp(p.ao, 0.0f, 4.0f);
+        k[37] = std::clamp(p.ao_radius, 0.05f, 8.0f);
+        k[38] = float(rt.h) * kAoMostAcross;
+        k[39] = ao ? 1.0f : 0.0f;
+        Rgb(p.sun_colour, k + 40);
+        for (int i = 0; i < 3; i++) k[40 + i] *= p.rays;
+        FogConstants(p, k + 44);
+        k[47] = std::max(p.vfog_glow, 0.0f) * std::max(p.lights, 0.0f);
+        k[48] = std::clamp(p.vfog_forward, 0.0f, 0.95f);
+        k[49] = glow ? float(nearest.size()) : 0.0f;
+        k[50] = kFogSky;
+        k[51] = glow ? 1.0f : 0.0f;
+        k[52] = std::clamp(p.rays_air, 0.1f, 1000.0f);
+        k[53] = p.vfog_water;
+        uint32_t floats = 56;
+        if (glow) floats += LightConstants(nearest, range, k + 56);
+        // the sky for the rays' steps, tested once a half-size texel
+        bool sky = rays && EnsureTexture(c, g_sky, kRaysFormat, "sky", g_rays.w, g_rays.h);
+        ID3D12Resource* src[4] = {f.ds->res.Get(), scene, nullptr, nullptr};
+        DXGI_FORMAT fmt[4] = {dfmt, rt.fmt, kRaysFormat, DXGI_FORMAT_UNKNOWN};
+        if (sky) {
+            c.Transition(g_sky.res.Get(), g_sky.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            c.Pass(kRaysHlsl.c_str(), "sky", kRaysFormat, g_sky.heap->GetCPUDescriptorHandleForHeapStart(), g_sky.w,
+                   g_sky.h, src, fmt, k, -1.0f, floats);
+            c.Transition(g_sky.res.Get(), g_sky.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            src[2] = g_sky.res.Get();
+            g_passes++;
+        } else {
+            k[11] = 0;  // no rays without it
+        }
+        c.Pass(kRaysHlsl.c_str(), "rays", kRaysFormat, g_rays.heap->GetCPUDescriptorHandleForHeapStart(), g_rays.w,
+               g_rays.h, src, fmt, k, -1.0f, floats);
+        c.Transition(g_rays.res.Get(), g_rays.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        g_passes++;
+    } else {
+        rays = ao = glow = false;
+    }
+    if (!rays && !ao && !glow && !(p.fog > 0) && !vfog && nearest.empty()) return;
+    float k[60 + kMaxLights * 8] = {};
     std::memcpy(k, rows, 16 * sizeof(float));
+    k[16] = p.vfog_water;
     k[17] = float(rt.w);
     k[18] = float(rt.h);
-    Rgb(p.sun_colour, k + 20);
-    for (int i = 0; i < 3; i++) k[20 + i] *= p.rays;
     Rgb(p.fog_colour, k + 24);
     k[27] = std::max(p.fog, 0.0f) / 100.0f;
     k[28] = p.fog_start;
-    k[29] = rays ? 1.0f : 0.0f;
+    k[29] = rays || glow ? 1.0f : 0.0f;
     k[30] = ao ? 1.0f : 0.0f;
     k[31] = ao && f.view == kOcclusion ? 1.0f : 0.0f;
     k[32] = float(nearest.size());
@@ -945,18 +1213,29 @@ void Atmosphere(gpu::Context& c, const float vp[16], const float inv[16], const 
     k[48] = shadows ? std::clamp(p.shadows, 0.0f, 1.0f) : 0.0f;
     k[49] = std::clamp(p.shadows_length, 0.1f, 20.0f);
     k[50] = kShadowThickness;
-    for (size_t i = 0; i < nearest.size(); i++) {
-        const GameLight& l = *nearest[i].second;
-        float* o = k + 52 + i * 8;
-        std::memcpy(o, l.place, 12);
-        o[3] = l.radius * range;
-        std::memcpy(o + 4, l.colour, 12);
+    FogConstants(p, k + 52);
+    Rgb(p.vfog_colour, k + 56);
+    k[59] = vfog ? 1.0f : 0.0f;
+    k[55] = kFogSky;
+    uint32_t floats = 60 + LightConstants(nearest, range, k + 60);
+    // the contact shadows at half size (16 steps a light are the lights' main cost), then smoothed in the composite
+    bool half_shadows = shadows && !nearest.empty() &&
+                        EnsureTexture(c, g_shadow, kShadowFormat, "shadow", std::max(1u, rt.w / 2), std::max(1u, rt.h / 2));
+    if (half_shadows) {
+        c.Transition(g_shadow.res.Get(), g_shadow.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        ID3D12Resource* src[4] = {f.ds->res.Get(), scene, nullptr, nullptr};
+        DXGI_FORMAT fmt[4] = {dfmt, rt.fmt, DXGI_FORMAT_UNKNOWN, DXGI_FORMAT_UNKNOWN};
+        c.Pass(kCompositeHlsl.c_str(), "shadows", kShadowFormat, g_shadow.heap->GetCPUDescriptorHandleForHeapStart(),
+               g_shadow.w, g_shadow.h, src, fmt, k, -1.0f, floats);
+        c.Transition(g_shadow.res.Get(), g_shadow.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        g_passes++;
+        k[51] = 1.0f;
     }
     c.Transition(rt.res.Get(), rt.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    ID3D12Resource* src[3] = {f.ds->res.Get(), scene, rays || ao ? g_rays.res.Get() : nullptr};
-    DXGI_FORMAT fmt[3] = {dfmt, rt.fmt, kRaysFormat};
-    c.Pass(kCompositeHlsl.c_str(), "composite", rt.fmt, c.View(rt), rt.w, rt.h, src, fmt, k, -1.0f,
-           uint32_t(52 + nearest.size() * 8));
+    ID3D12Resource* src[4] = {f.ds->res.Get(), scene, rays || ao || glow ? g_rays.res.Get() : nullptr,
+                              half_shadows ? g_shadow.res.Get() : nullptr};
+    DXGI_FORMAT fmt[4] = {dfmt, rt.fmt, kRaysFormat, kShadowFormat};
+    c.Pass(kCompositeHlsl.c_str(), "composite", rt.fmt, c.View(rt), rt.w, rt.h, src, fmt, k, -1.0f, floats);
     g_passes++;
     f.ran = true;
 }
@@ -991,8 +1270,9 @@ void Run(gpu::Context& c) {
         p[17] = float(f.rt->w);
         p[18] = float(f.rt->h);
         c.Transition(f.rt->res.Get(), f.rt->state, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        ID3D12Resource* src[3] = {f.ds->res.Get(), scene, nullptr};
-        DXGI_FORMAT fmt[3] = {DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, f.rt->fmt, DXGI_FORMAT_UNKNOWN};
+        ID3D12Resource* src[4] = {f.ds->res.Get(), scene, nullptr, nullptr};
+        DXGI_FORMAT fmt[4] = {DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, f.rt->fmt, DXGI_FORMAT_UNKNOWN,
+                              DXGI_FORMAT_UNKNOWN};
         c.Pass(kCheckHlsl.c_str(), "check", f.rt->fmt, c.View(*f.rt), f.rt->w, f.rt->h, src, fmt, p, -1.0f, 20);
         f.ran = true;
         g_passes++;
@@ -1088,9 +1368,11 @@ void Clearing(gpu::Context& c, const gpu::State& s, uint32_t flags) {
 }
 
 void Reset(gpu::Context& c) {
-    if (g_rays.res) c.Release(std::move(g_rays.res));
-    g_rays.res.Reset();
-    g_rays.w = g_rays.h = 0;
+    for (RaysTexture* t : {&g_rays, &g_shadow, &g_sky}) {
+        if (t->res) c.Release(std::move(t->res));
+        t->res.Reset();
+        t->w = t->h = 0;
+    }
 }
 
 void FrameDone() {
@@ -1102,33 +1384,37 @@ void FrameDone() {
     g_stat_passes.store(g_passes, std::memory_order_relaxed);
     g_stat_lights.store(g_lights_drawn, std::memory_order_relaxed);
     g_lights_drawn = 0;
+    g_stat_culled.store(g_lights_culled, std::memory_order_relaxed);
+    g_lights_culled = 0;
     int view = std::atomic_ref<int>(g_check_view).load(std::memory_order_relaxed);
     bool editing = std::atomic_ref<bool>(g_editing).load(std::memory_order_relaxed);
     bool atmosphere = std::atomic_ref<bool>(g_atmosphere).load(std::memory_order_relaxed) || editing;
     bool lights = std::atomic_ref<bool>(g_lights).load(std::memory_order_relaxed) || editing;
     bool ssao = std::atomic_ref<bool>(g_ssao).load(std::memory_order_relaxed) || editing;
     bool shadows = std::atomic_ref<bool>(g_shadows).load(std::memory_order_relaxed) || editing;
+    bool vfog = std::atomic_ref<bool>(g_vfog).load(std::memory_order_relaxed) || editing;
     f = Frame{};
     f.shadows = shadows;
     f.view = view;
     g_draw_lights.clear();
-    if ((atmosphere || lights || ssao) && view == kOff) {
+    if ((atmosphere || lights || ssao || vfog) && view == kOff) {
         CheckFile();
         Params p = LevelParams();
         if (!atmosphere) p.rays = p.fog = 0;
         if (!ssao) p.ao = 0;
+        if (!vfog) p.vfog = 0;
         if (lights) {
             std::lock_guard lock(g_lights_mutex);
             g_draw_lights = g_game_lights;
         }
         f.params = p;
         f.lights = lights && p.lights > 0 && !g_draw_lights.empty();
-        f.atmosphere = p.rays > 0 || p.fog > 0 || f.lights || (p.ao > 0 && p.ao_radius > 0);
+        f.atmosphere = p.rays > 0 || p.fog > 0 || f.lights || (p.ao > 0 && p.ao_radius > 0) || p.vfog > 0;
     } else if (view == kOcclusion) {
         // the level's occlusion alone, whatever the settings (strength 1 when it has none)
         CheckFile();
         Params p = LevelParams();
-        p.rays = p.fog = p.lights = 0;
+        p.rays = p.fog = p.lights = p.vfog = 0;
         if (!(p.ao > 0)) p.ao = 1;
         f.params = p;
         f.atmosphere = true;
@@ -1139,7 +1425,8 @@ void FrameDone() {
 Stats LastStats() {
     uint64_t p = g_stats.load(std::memory_order_relaxed);
     return {uint32_t(p & 0xFFFFFF), uint32_t((p >> 24) & 0xFFFFFF), g_stat_passes.load(std::memory_order_relaxed),
-            ((p >> 48) & 1) != 0, g_stat_lights.load(std::memory_order_relaxed)};
+            ((p >> 48) & 1) != 0, g_stat_lights.load(std::memory_order_relaxed),
+            g_stat_culled.load(std::memory_order_relaxed)};
 }
 
 namespace {

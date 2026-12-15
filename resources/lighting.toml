@@ -9,6 +9,8 @@
 #   rays_threshold      sky brightness (0 to 1) that shines
 #   rays_reach          degrees between the view and the sun where the rays are gone (fading over the last 30);
 #                       180 keeps them always
+#   rays_air            units of air in front of a surface for about two thirds of the rays on it: a wall close by
+#                       takes few (they streaked over near things as you walked), the distance and the sky all
 #   sun_glow            a bright disc at the sun added to what shines, for skies with no sun drawn (0 none)
 #   sun_size            its radius, of the screen height
 #   fog                 fog density, per 100 units past fog_start (0 none)
@@ -23,6 +25,15 @@
 #   shadows             contact shadow strength (0 to 1): something on screen between a pixel and a dynamic light
 #                       or lamp takes that light away, drawn while contact_shadows = true in settings.toml
 #   shadows_length      units from each pixel toward its light that are looked along
+#   vfog                volumetric (height) fog: its density a unit at vfog_height, drawn while volumetric_fog =
+#                       true in settings.toml (0 none). It hides what is behind it in vfog_colour and glows around
+#                       the dynamic lights and lamps (with dynamic_lights on)
+#   vfog_height         world height (z) of its base: thicker below it (up to 8 times), thinner above
+#   vfog_falloff        how fast it thins above the base, a unit of height (0: the same at every height)
+#   vfog_colour         RRGGBB
+#   vfog_glow           how bright the lights glow in it (0 none)
+#   vfog_forward        how much more the glow shows looking toward a light (0 the same all round, to 0.95)
+#   vfog_water          world height (z) of the level's water: no fog under it (-100000, the default: no water)
 #   lamps               lights of our own that stay put, drawn with the dynamic lights (scaled by lights too):
 #                       { place = [x, y, z], colour = "RRGGBB", radius = units, strength = 1, flicker = 0 to 1 }
 #                       (flicker 0 steady, 1 a flame's); placed with the editor (L at the crosshair)
@@ -36,6 +47,7 @@ rays_length = 0.85
 rays_decay = 0.96
 rays_threshold = 0.55
 rays_reach = 120
+rays_air = 25
 sun_glow = 0
 sun_size = 0.08
 fog = 0
@@ -47,6 +59,13 @@ ao = 1
 ao_radius = 1
 shadows = 1
 shadows_length = 3
+vfog = 0
+vfog_height = 0.00
+vfog_falloff = 0.2
+vfog_colour = "8C96A0"
+vfog_glow = 1
+vfog_forward = 0.4
+vfog_water = -100000.00
 
 [level."1_1"]
 sun_yaw = 45.0
@@ -57,6 +76,7 @@ rays_length = 0.85
 rays_decay = 0.96
 rays_threshold = 0.55
 rays_reach = 120
+rays_air = 25
 sun_glow = 0
 sun_size = 0.08
 fog = 0
@@ -68,20 +88,28 @@ ao = 1
 ao_radius = 1
 shadows = 1
 shadows_length = 3
+vfog = 0
+vfog_height = 0.00
+vfog_falloff = 0.2
+vfog_colour = "8C96A0"
+vfog_glow = 1
+vfog_forward = 0.4
+vfog_water = -100000.00
 
 [level."1_2"]
 sun_yaw = 45.0
 sun_pitch = 35.0
-sun_colour = "FFE2B0"
+sun_colour = "000000"
 rays = 0
-rays_length = 0.85
-rays_decay = 0.96
+rays_length = 0.05
+rays_decay = 0.95
 rays_threshold = 0.25
 rays_reach = 120
+rays_air = 25
 sun_glow = 0
 sun_size = 0.01
 fog = 0
-fog_start = 10
+fog_start = 20
 fog_colour = "8C96A0"
 lights = 1
 lights_range = 1
@@ -89,51 +117,38 @@ ao = 1
 ao_radius = 1
 shadows = 1
 shadows_length = 3
+vfog = 0.01
+vfog_height = 3.00
+vfog_falloff = 0.3
+vfog_colour = "8C96A0"
+vfog_glow = 1.5
+vfog_forward = 0.4
+vfog_water = -100000.00
 lamps = [
-  { place = [-4.79, 17.37, 2.16], colour = "191996", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.77, 19.07, 2.16], colour = "191996", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.77, 21.49, 2.44], colour = "191996", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.78, 15.63, 2.16], colour = "191996", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.89, 2.84, 2.16], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.88, 1.06, 2.16], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-5.01, -1.62, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.93, -2.96, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.95, -5.91, 2.16], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-5.29, -9.03, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-5.38, -9.85, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-5.36, -12.43, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.39, -23.98, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.83, -25.27, 2.16], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.69, -27.79, 2.44], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.70, -29.51, 2.44], colour = "821414", radius = 3.5, strength = 1, flicker = 0 },
-  { place = [-4.69, -18.33, 2.16], colour = "821414", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.76, -16.46, 2.19], colour = "821414", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.91, -13.23, 2.44], colour = "821414", radius = 5, strength = 1, flicker = 0 },
-  { place = [-3.48, -19.55, 2.52], colour = "821414", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.75, -28.53, 6.56], colour = "191996", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.77, -25.82, 6.84], colour = "191996", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.77, -23.49, 6.84], colour = "191996", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.77, -23.29, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.80, -19.70, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.82, -17.92, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.80, -16.11, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-5.15, -13.19, 6.84], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.80, -10.52, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.86, -8.06, 6.84], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.88, -5.83, 6.84], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-6.78, -9.17, 5.67], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-6.05, -3.90, 6.85], colour = "821414", radius = 5, strength = 1, flicker = 0 },
-  { place = [-5.99, -11.88, 6.80], colour = "821414", radius = 5, strength = 1, flicker = 0 },
-  { place = [-6.28, -0.22, 6.78], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-3.58, 3.71, 6.34], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.50, 0.45, 6.84], colour = "821414", radius = 3.5, strength = 1, flicker = 0 },
-  { place = [-4.75, 9.13, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.76, 7.35, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.77, 12.75, 6.56], colour = "232314", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.57, 15.56, 6.84], colour = "191996", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.72, 18.17, 6.56], colour = "191996", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.71, 19.97, 6.56], colour = "191996", radius = 5, strength = 1, flicker = 0 },
-  { place = [-4.59, 22.53, 6.84], colour = "191996", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.67, 19.90, 2.29], colour = "323264", radius = 5, strength = 1.5, flicker = 0 },
+  { place = [-4.71, 16.46, 2.29], colour = "323264", radius = 5, strength = 1.5, flicker = 0 },
+  { place = [-4.93, 11.82, 1.66], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-4.91, 8.40, 1.66], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-3.63, 6.54, 1.96], colour = "641919", radius = 5, strength = 1.5, flicker = 0 },
+  { place = [-4.99, 2.00, 1.69], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-5.13, -1.47, 1.69], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-4.94, -6.76, 1.69], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-4.96, -10.19, 1.69], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-4.83, -13.38, 1.94], colour = "641919", radius = 5, strength = 1.5, flicker = 0 },
+  { place = [-4.84, -16.63, 1.71], colour = "641919", radius = 5, strength = 1, flicker = 0 },
+  { place = [-4.84, -28.70, 1.71], colour = "641919", radius = 5, strength = 1.5, flicker = 0 },
+  { place = [-4.84, -25.29, 1.71], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-4.73, -26.94, 5.56], colour = "323264", radius = 5, strength = 1.5, flicker = 0 },
+  { place = [-4.72, -23.41, 5.56], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-4.79, -18.79, 5.39], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-4.79, -15.25, 5.39], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-4.77, -8.88, 5.56], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-6.40, -9.66, 5.55], colour = "232319", radius = 2.5, strength = 2.5, flicker = 0 },
+  { place = [-6.11, -0.49, 5.55], colour = "232319", radius = 4.5, strength = 1.5, flicker = 0 },
+  { place = [-4.69, 8.25, 5.69], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-4.78, 12.66, 5.71], colour = "232319", radius = 6, strength = 1.5, flicker = 0 },
+  { place = [-4.67, 17.27, 5.54], colour = "323264", radius = 5, strength = 1.5, flicker = 0 },
+  { place = [-4.67, 20.78, 5.44], colour = "323264", radius = 5, strength = 1.5, flicker = 0 },
 ]
 
 [level."1_3"]
@@ -145,6 +160,7 @@ rays_length = 0.5
 rays_decay = 0.95
 rays_threshold = 0
 rays_reach = 150
+rays_air = 25
 sun_glow = 0.3
 sun_size = 0.06
 fog = 0.1
@@ -156,6 +172,13 @@ ao = 1
 ao_radius = 1
 shadows = 1
 shadows_length = 4
+vfog = 0.035
+vfog_height = -3.25
+vfog_falloff = 0.62
+vfog_colour = "8C969B"
+vfog_glow = 0.5
+vfog_forward = 0.4
+vfog_water = -6.00
 
 [level."2_1"]
 sun_yaw = 39.0
@@ -166,6 +189,7 @@ rays_length = 0.5
 rays_decay = 0.95
 rays_threshold = 1
 rays_reach = 120
+rays_air = 25
 sun_glow = 0.5
 sun_size = 0.08
 fog = 0
@@ -177,6 +201,13 @@ ao = 1
 ao_radius = 1
 shadows = 1
 shadows_length = 3
+vfog = 0
+vfog_height = 0.00
+vfog_falloff = 0.2
+vfog_colour = "8C96A0"
+vfog_glow = 1
+vfog_forward = 0.4
+vfog_water = -100000.00
 
 [level."6_2"]
 sun_yaw = 45.0
@@ -187,6 +218,7 @@ rays_length = 0.85
 rays_decay = 0.96
 rays_threshold = 0.55
 rays_reach = 120
+rays_air = 25
 sun_glow = 0
 sun_size = 0.08
 fog = 0
@@ -198,3 +230,10 @@ ao = 1
 ao_radius = 1
 shadows = 1
 shadows_length = 3
+vfog = 0
+vfog_height = 0.00
+vfog_falloff = 0.2
+vfog_colour = "8C96A0"
+vfog_glow = 1
+vfog_forward = 0.4
+vfog_water = -100000.00

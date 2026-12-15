@@ -31,6 +31,7 @@ max_corpses = 64               # bodies kept before the oldest fades out, 8 to 2
 atmosphere = false             # off by default (the original look); true: god rays and fog where resources\lighting.toml has them for the level
 dynamic_lights = false         # off by default; true: explosions, muzzle flashes and fires light the walls and floors around them
 contact_shadows = false        # off by default; true: things on screen block the dynamic lights (shadows behind them)
+volumetric_fog = false         # off by default; true: height fog in the air where resources\lighting.toml has it, the lights glow in it
 ssao = false                   # off by default; true: ambient occlusion, shade in corners, creases and under things
 # renderer = "d3d12"           # "d3d11", "d3d12" or "vulkan"; left out, the best one for this PC is picked
 async_shaders = true           # Direct3D 12: shaders new in play are made in the background, no stutter; an object

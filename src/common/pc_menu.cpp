@@ -327,6 +327,7 @@ void SaveAll() {
         {"", "dynamic_lights", lighting::g_lights ? "true" : "false"},
         {"", "ssao", lighting::g_ssao ? "true" : "false"},
         {"", "contact_shadows", lighting::g_shadows ? "true" : "false"},
+        {"", "volumetric_fog", lighting::g_vfog ? "true" : "false"},
         {"", "audio_output", std::to_string(s.audio_output)},
         {"", "master_volume", std::to_string(g_volume)},
         {"mouse", "sensitivity", Num(kbm::Sensitivity(), 2)},
@@ -725,6 +726,11 @@ std::vector<Row> Rows(int cat) {
                                   "God rays from the sun and distance fog, tuned for each level "
                                   "(resources\\lighting.toml). Levels with none set look as before.",
                                   &lighting::g_atmosphere));
+            rows.push_back(Toggle("Volumetric fog",
+                                  "Fog in the air, thicker low down, tuned for each level (resources\\lighting.toml); "
+                                  "with dynamic lights on, lamps and flashes glow in it. Levels with none set look "
+                                  "as before.",
+                                  &lighting::g_vfog));
             rows.push_back(Toggle("Dynamic lights",
                                   "Explosions, muzzle flashes and fires light the walls and floors around them. "
                                   "Strength per level in resources\\lighting.toml.",

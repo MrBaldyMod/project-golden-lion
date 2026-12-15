@@ -5,6 +5,7 @@
 // Atmosphere (step 2): god rays toward the level's sun and distance fog, tuned per level in resources\lighting.toml.
 // Dynamic lights (step 3): the game's own lights (explosions, muzzle flashes, fires) light the world's pixels too.
 // Lamps: lights of our own at chosen spots, per level (placed with the dev editor), drawn with the dynamic lights.
+// Volumetric fog: height fog in the air (thicker low down), and the lights glowing in it (half size).
 // Contact shadows: each lit pixel looks along the depth toward its light; something on screen in the way shadows it.
 // Ambient occlusion (step 3): corners and creases darkened, from the depth (half size, blurred in the composite).
 // The check views (dev build, F4) show the rebuilt positions; the dev editor (F2) tunes a level live.
@@ -25,6 +26,7 @@ namespace lighting {
 extern bool g_atmosphere;  // atmosphere in settings.toml: god rays and fog where the level has them (default off)
 extern bool g_lights;      // dynamic_lights in settings.toml: the game's lights light the world (default off)
 extern bool g_ssao;        // ssao in settings.toml: ambient occlusion on the world (default off)
+extern bool g_vfog;        // volumetric_fog in settings.toml: height fog, and the lights glow in it (default off)
 extern bool g_shadows;     // contact_shadows in settings.toml: things on screen block the dynamic lights (default off)
 extern bool g_editing;     // the dev editor is open: atmosphere and lights drawn whatever the settings
 
@@ -51,6 +53,7 @@ struct Params {
     float rays_decay = 0.96f;            // each step's weight of the last
     float rays_threshold = 0.55f;        // sky brightness (0..1) that shines
     float rays_reach = 120;              // degrees from the sun where the rays are gone (180: always shown)
+    float rays_air = 25;                 // units of air in front of a surface for ~63% of the rays on it
     float sun_glow = 0;                  // a bright disc at the sun added to what shines (for skies with no sun)
     float sun_size = 0.08f;              // its radius, of the screen height
     float fog = 0;                       // fog density, per 100 units past fog_start; 0 none
@@ -62,6 +65,13 @@ struct Params {
     float ao_radius = 1;                 // units around a point that shade it
     float shadows = 1;                   // contact shadow strength, 0 none (1: a blocked light is gone)
     float shadows_length = 3;            // units from each pixel toward its light that are looked along
+    float vfog = 0;                      // volumetric (height) fog density a unit at its base, 0 none
+    float vfog_height = 0;               // world z of its base: thicker below, thinner above
+    float vfog_falloff = 0.2f;           // how fast it thins above the base, a unit of height
+    uint32_t vfog_colour = 0x8C96A0;     // RRGGBB
+    float vfog_glow = 1;                 // how bright the dynamic lights and lamps glow in it
+    float vfog_forward = 0.4f;           // more glow looking toward a light (0 the same all round)
+    float vfog_water = -100000;          // the water's height: no fog under it (the default: no water)
     std::vector<Lamp> lamps;             // drawn with the dynamic lights
 };
 
@@ -108,6 +118,7 @@ struct Stats {
     uint32_t passes;       // passes run
     bool ran;              // the frame's pass ran (in play, world depth found)
     uint32_t lights;       // the game's lights drawn
+    uint32_t culled;       // lights left out as outside the view
 };
 Stats LastStats();
 
