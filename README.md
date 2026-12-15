@@ -57,7 +57,7 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
 - **Bodies stay** - NPC bodies, friend and enemy, stay where they fell with their guns instead of fading away (a knocked-off helmet still disappears). Off by default. Turn it on in PC Options > Graphics > Bodies; `max_corpses` in `settings.toml` sets how many stay (64 by default), past that the oldest fades out.
 <p align="center">
   <img src="https://github.com/user-attachments/assets/dd31f4e3-d883-45b2-8427-67d7e94887b8" width="48%" alt="Carnage" />
-  <img src="https://github.com/user-attachments/assets/dbf05f86-4c78-41e3-91f5-d1a9fab123b2" width="48%" alt="Pause menu" />
+  <img src="https://github.com/user-attachments/assets/722f4458-d4fc-439c-ac98-6960097bc124" width="48%" alt="Pause menu" />
 </p>
 
 ### Lighting (experimental)
@@ -98,8 +98,6 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 ## Planned
 
 - Custom UI elements
-- Main menu reworks
-- Smoother frame pacing
 - Possible audio sliders?
 - Direct3D 11 and Vulkan compatibility
 
