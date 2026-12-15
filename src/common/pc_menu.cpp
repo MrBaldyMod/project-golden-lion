@@ -39,6 +39,7 @@
 #include "decals.h"
 #include "fov.h"
 #include "fps_display.h"
+#include "movies.h"
 #include "widescreen.h"
 #include "kbm.h"
 #include "lighting.h"
@@ -311,6 +312,8 @@ void SaveAll() {
         {"", "render_percent", std::to_string(s.render_percent)},
         {"", "gamma", Num(s.gamma, 2)},
         {"", "anisotropic_filtering", std::to_string(s.aniso)},
+        {"", "async_shaders", s.async_shaders ? "true" : "false"},
+        {"", "skip_intros", movies::g_skip_intros ? "true" : "false"},
         {"", "fps_cap", std::to_string(s.fps_cap)},
         {"", "vsync", s.vsync ? "true" : "false"},
         {"", "show_fps", fpsdisplay::g_enabled ? "true" : "false"},
@@ -522,6 +525,10 @@ std::vector<Row> Rows(int cat) {
             rows.push_back(Child(Pair("Metrics location", "The corner the FPS counter shows in.",
                                       &fpsdisplay::g_top_right, "Top left", "Top right"),
                                  [] { return Flag(fpsdisplay::g_enabled); }));
+            rows.push_back(Toggle("Skip intros",
+                                  "Goes straight to the main menu at launch, without the EA logo, title and intro "
+                                  "movies. Takes effect at the next launch.",
+                                  &movies::g_skip_intros));
             break;
         case 1:  // Display
             rows.push_back(Choice("Display mode", "Fullscreen, a borderless window over the desktop, or a window.",
@@ -627,6 +634,11 @@ std::vector<Row> Rows(int cat) {
                                             g_changed = true;
                                         }),
                                  [] { return Flag(smaa::g_enabled) && Flag(smaa::g_taa); }));
+            rows.push_back(Toggle("Async shaders",
+                                  "On: shaders seen for the first time in play are made in the background, so the "
+                                  "game doesn't stutter; an object may be missing for a moment the first time it "
+                                  "appears. Off: the game waits for each one (a short stutter, nothing missing).",
+                                  &s.async_shaders));
             rows.push_back(Choice("Texture filtering",
                                   "Anisotropic filtering keeps textures sharp on surfaces seen at a shallow angle "
                                   "(floors, roads, fences far off). Off is the game's own filtering.",

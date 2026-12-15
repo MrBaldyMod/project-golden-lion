@@ -64,7 +64,7 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
 - **Full gunshots** - Your gunshots play to the end. In the original, every shot fired by anyone cuts off gunshots still sounding, so in big fights (D-Day most of all) your own shots cut-off early and a mounted machine gun cuts off its own. Set `gunfire_tails = false` in `settings.toml` for the console's behavior.
 
 ### Performance
-- **No shader stutter** - Shaders are saved to a cache in `shadercache\` beside the exe, so each one is only compiled once. Shaders that first appear in play are compiled in the background instead of stopping the game (`async_shaders` in `settings.toml`).
+- **No shader stutter** - Shaders are saved to a cache in `shadercache\` beside the exe, so each one is only compiled once. Shaders that first appear in play are compiled in the background instead of stopping the game (PC Options > Graphics > Async shaders).
 
 ### Controller
 Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
@@ -85,7 +85,7 @@ Rebindable keyboard and mouse controls with direct mouse aim, adjustable mouse a
 - **Esc goes back in menus** - Esc acts as Back in the menus and pauses in play. On the main menu, Esc or Backspace asks to quit the game.
 - **Quick save and load** - In a mission, F5 saves and F9 loads (rebindable in PC Options > Controls). One slot, kept in `quicksave\MOHF.qsv` beside the exe, so it still loads after a restart: start any mission and press F9. A new version of the exe can't load an older one's quick save.
 - **Load your last game at launch** - The game you last saved or loaded is loaded when the game starts, so your progress is in the Mission Log right away; no need to load it by hand each time. With no saved games, the game starts fresh. Set `auto_load = false` in `settings.toml` to start fresh every time, as on console.
-- **Skip intro movies** - Set `skip_intros = true` in `settings.toml` to go straight to the main menu at launch, without the EA logo, title and intro movies.
+- **Skip intro movies** - Turn on PC Options > General > Skip intros to go straight to the main menu at launch, without the EA logo, title and intro movies.
 
 ## Planned
 

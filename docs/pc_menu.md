@@ -85,6 +85,7 @@ whole screen).
 | | Mounted guns only (switch, default off; under Fixed FOV in scenes) | `fixed_fov_guns_only` |
 | | FPS counter (switch; frames a second and frame time, `src/common/fps_display.cpp`) | `show_fps` |
 | | Metrics location (Top left, Top right; under FPS counter) | `fps_top_right` |
+| | Skip intros (On/Off; read at boot, so from the next launch) | `skip_intros` |
 | Display | Display mode | `display_mode` |
 | | Vertical sync (switch) | `vsync` |
 | | Frame rate limit (30, 60, 90, 120, 144, 165, 240, Unlocked; in play, menus held at 60: [frame_rate.md](frame_rate.md)) | `fps_cap` |
@@ -95,6 +96,7 @@ whole screen).
 | | Gamma (0.50 to 2.00, steps of 0.05, slider; 1.00 the game's own; the renderers fold `out = in^(1/gamma)` into the game's gamma ramp lookup at the present, so it costs nothing a frame and leaves the PC page and FPS counter alone) | `gamma` |
 | | Anti-aliasing (Off, SMAA, SMAA + TAA; default Off; docs/antialiasing.md) | `smaa`, `taa` |
 | | Sharpening, indented, active with SMAA + TAA (0-100%, steps of 10, slider) | `taa_sharpen` |
+| | Async shaders (On/Off, default On; the renderer reads it at each present) | `async_shaders` |
 | | Texture filtering (Off = the game's own, 2x, 4x, 8x, 16x anisotropic; applies at once, the renderer reads it for each draw's samplers) | `anisotropic_filtering` |
 | | Bullet holes (512, 1024, 2048, 4096; from the next level start or load) | `max_decals` |
 | | Blood (switch, default off; [blood.md](blood.md)) | `blood` |

@@ -8,7 +8,7 @@
 // "file not found" way out and the game goes on to the next movie, then the menu.
 namespace movies {
 
-extern bool g_skip_intros;  // skip_intros in settings.toml (not on the PC Options page)
+extern bool g_skip_intros;  // skip_intros in settings.toml (PC Options > General > Skip intros), read at boot
 
 // before the movie player opens path (a guest string): with skip_intros, a boot movie's name is replaced in place
 void Opening(uint8_t* base, uint32_t path);
