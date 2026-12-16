@@ -17,6 +17,7 @@ extern uint32_t g_volume;    // master_volume, percent
 void Init();    // after the settings load
 void Window();  // the game window is up, before the renderer: fonts
 void Ui();      // each frame, inside the ImGui frame
+void SaveSoon();  // any thread: settings.toml written at the next frame (a setting changed outside the page)
 void Pad(int port, input::Pad& pad);  // after the keyboard: takes the buttons the entry and the page use
 // window thread, each message: a key for a binding being changed; true when it took the message
 bool Message(uint32_t msg, uintptr_t wp, intptr_t lp);

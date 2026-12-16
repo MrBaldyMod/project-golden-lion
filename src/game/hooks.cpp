@@ -15,6 +15,7 @@
 #include "common/kbm.h"
 #include "common/lighting.h"
 #include "common/menu_mouse.h"
+#include "common/movie_subtitles.h"
 #include "common/movies.h"
 #include "common/pc_menu.h"
 #include "common/quick_save.h"
@@ -130,6 +131,7 @@ constexpr uint32_t kTicksTo = 0x458C0;      // (float ticks), cdecl: hands the f
 // present: kick, swap, kick (as 0xA9690 does, without its wait for a blank); menus are held at 60 FPS
 X86_FUNC(sub_000A9690) {
     framerate::Presenting();
+    subtitles::Present();
     ::kernel::CallGuest(ctx, kKickOff, {});
     uint32_t ecx = ctx.ecx;
     ctx.ecx = kDisplay;
@@ -663,16 +665,18 @@ X86_FUNC(sub_00044DB0) {
     blood::DecalsReset();
 }
 
-// the movie player (thiscall on 0x156268; path, flag): skip_intros skips the boot movies, and a movie's frames are
-// kept 4:3 while it plays (src/common/movies.h)
+// the movie player (thiscall on 0x156268; path, flag): skip_intros skips the boot movies, a movie's frames are kept
+// 4:3 while it plays (src/common/movies.h), and its subtitles show over it (src/common/movie_subtitles.h)
 X86_EXTERN_FUNC(__imp__sub_000A7550);
 X86_FUNC(sub_000A7550) {
     uint32_t path;
     std::memcpy(&path, base + ctx.esp + 4, 4);
     movies::Opening(base, path);
+    moviesubs::Opened(base, path);
     movies::Started();
     __imp__sub_000A7550(ctx, base);
     movies::Ended();
+    moviesubs::Closed();
 }
 
 // Loading the last game at launch (src/common/auto_load.h, docs/auto_load.md).
@@ -689,6 +693,15 @@ X86_FUNC(sub_000515C0) {
         ctx.esp = regs[4], ctx.ebp = regs[5], ctx.esi = regs[6], ctx.edi = regs[7];
     }
     __imp__sub_000515C0(ctx, base);
+}
+
+// the shell's message handler (the script's shell built-ins; message 65 sets the Subtitles option, shell +0x218 bit
+// 0, from the game's Subtitles screen): a change there is taken into PC Options' Subtitles (src/common/subtitles.h)
+X86_EXTERN_FUNC(__imp__sub_00050070);
+X86_FUNC(sub_00050070) {
+    uint32_t before = base[0x2FA648];
+    __imp__sub_00050070(ctx, base);
+    subtitles::ShellMessage(before);
 }
 
 // LoadGame (thiscall on 0x2FA430; device, index): the mission log's Load; a load that works is remembered

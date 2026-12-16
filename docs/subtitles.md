@@ -63,3 +63,26 @@ nonzero while loading. Sample `i`'s header is at `bank + 0x14 + 4i + [bank + 0x1
 header + 4. The list, all in 2_1's banks only: `ff9ad621` "Get down! Get down!" and the script's "Let's go"
 group (`d7c710e4`, `36cd8079`, `38a71c0c`). Log: `subtitles: <key> not played at the level's start`.
 
+
+## Movies
+
+The movies (EA's MPEG-2 `.mpc`, `MPCh` container, `data\Movies\<name>.mpc` with a language suffix that's empty in
+English: `intro`, `title`, `ealogo`, `brief<n>1`, `history<n>`, `making<n>`, `extras<n>`, `credits`, `demo`) have no
+subtitle data. They play through the movie player `0xA7550` (thiscall on `0x156268`; path, flag), which returns when
+the movie ends or is skipped.
+
+`src/common/movie_subtitles.cpp`: the player's override in hooks.cpp passes the path (after skip_intros may have
+renamed it to `none.mpc`), and the module reads `resources\subtitles\movies\<name>.srt` (SubRip, UTF-8, tags dropped)
+each time a movie starts. The lines are drawn on ImGui's background list for the time since the player was called,
+centred near the bottom of the 4:3 picture, wrapped to 86% of its width, white on a dark box. Log:
+`movie subtitles: <name>, <n> lines from <file>` or `none`.
+
+They're shown while both `subtitles` and `movie_subtitles` are on (PC Options > General > Subtitles, and Movie
+subtitles indented under it, both default off). `subtitles` is the game's own Subtitles option (`[0x2FA648]` bit 0, shell
+`+0x218`) kept in step with ours, so it also counts for the boot movies, before any save is loaded:
+
+- Each present (`0xA9690` override) puts ours into the game's when they differ. That covers a loaded save (LoadGame
+  reads the whole progress block over the shell, options included) and the shell's setup.
+- The game's Subtitles screen sets the bit through the shell's message handler `0x50070` (message 65, the write at
+  `0x50668`; message 60 reads it at `0x50637`), the only code that writes bit 0. The override compares the bit before
+  and after, takes a change into ours and saves settings.toml (`pcmenu::SaveSoon`, written on the next frame).

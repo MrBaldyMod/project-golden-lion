@@ -11,6 +11,8 @@
 #include "widescreen.h"
 #include "kbm.h"
 #include "menu_mouse.h"
+#include "movie_subtitles.h"
+#include "subtitles.h"
 #include "movies.h"
 #include "pc_menu.h"
 #include "quick_save.h"
@@ -33,9 +35,10 @@ void Pad(int port, input::Pad& pad) {
 #endif
     kbm::Pad(port, pad);
 }
-// ImGui drawing each frame: the FPS counter, the PC options entry and page, the dev overlay (dev build only), the menu pointer, then
+// ImGui drawing each frame: movie subtitles, the FPS counter, the PC options entry and page, the dev overlay (dev build only), the menu pointer, then
 // the quick save message
 void Ui(double fps) {
+    moviesubs::Ui();
     fpsdisplay::Ui(fps);
     pcmenu::Ui();
 #if MOHF_DEV
@@ -81,6 +84,8 @@ const app::GameInfo app::kGame = {
                 {"contact_shadows", &lighting::g_shadows, nullptr},
                 {"volumetric_fog", &lighting::g_vfog, nullptr},
                 {"skip_intros", &movies::g_skip_intros, nullptr},
+                {"subtitles", &subtitles::g_enabled, nullptr},
+                {"movie_subtitles", &moviesubs::g_enabled, nullptr},
                 {"gunfire_tails", &gunfire::g_tails, nullptr},
                 {"auto_load", &autoload::g_enabled, nullptr}},
     .load = kbm::Load,                    // [controls] and [mouse] from the settings file's toml::table

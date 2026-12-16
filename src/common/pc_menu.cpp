@@ -39,6 +39,8 @@
 #include "decals.h"
 #include "fov.h"
 #include "fps_display.h"
+#include "movie_subtitles.h"
+#include "subtitles.h"
 #include "movies.h"
 #include "widescreen.h"
 #include "kbm.h"
@@ -314,6 +316,8 @@ void SaveAll() {
         {"", "anisotropic_filtering", std::to_string(s.aniso)},
         {"", "async_shaders", s.async_shaders ? "true" : "false"},
         {"", "skip_intros", movies::g_skip_intros ? "true" : "false"},
+        {"", "subtitles", subtitles::g_enabled ? "true" : "false"},
+        {"", "movie_subtitles", moviesubs::g_enabled ? "true" : "false"},
         {"", "fps_cap", std::to_string(s.fps_cap)},
         {"", "vsync", s.vsync ? "true" : "false"},
         {"", "show_fps", fpsdisplay::g_enabled ? "true" : "false"},
@@ -369,6 +373,7 @@ struct Row {
 };
 
 bool g_changed = false;
+std::atomic<bool> g_save_soon{false};  // SaveSoon
 
 Row Choice(std::string label, std::string help, std::function<std::string()> value, std::function<void(int)> change) {
     Row r;
@@ -529,6 +534,16 @@ std::vector<Row> Rows(int cat) {
                                   "Goes straight to the main menu at launch, without the EA logo, title and intro "
                                   "movies. Takes effect at the next launch.",
                                   &movies::g_skip_intros));
+            rows.push_back(Toggle("Subtitles",
+                                  "Subtitles for the dialogue. The same switch as Subtitles in the game's Options: "
+                                  "changing one changes the other.",
+                                  &subtitles::g_enabled));
+            rows.push_back(Child(Toggle("Movie subtitles",
+                                        "Subtitles over the intro, the mission briefings and the other movies, from "
+                                        "resources\\subtitles\\movies (one .srt file a movie). Does nothing while "
+                                        "Subtitles is off.",
+                                        &moviesubs::g_enabled),
+                                 [] { return Flag(subtitles::g_enabled); }));
             break;
         case 1:  // Display
             rows.push_back(Choice("Display mode", "Fullscreen, a borderless window over the desktop, or a window.",
@@ -1683,9 +1698,17 @@ void Mouse() {
 
 }  // namespace
 
+void SaveSoon() {
+    g_save_soon = true;
+}
+
 void Ui() {
     std::lock_guard guard(g_lock);
     if (!kernel::g_base) return;
+    if (g_save_soon.exchange(false)) {
+        if (g_open) g_changed = true;  // written when the page closes
+        else SaveAll();
+    }
     Frame f = GameFrame();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     {

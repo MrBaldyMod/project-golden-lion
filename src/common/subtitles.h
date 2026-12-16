@@ -11,6 +11,13 @@ struct X86Context;
 // Subtitles is on in the game's Options.
 namespace subtitles {
 
+// `subtitles` in settings.toml (PC Options > General > Subtitles): the game's own Subtitles option (shell +0x218 bit 0),
+// kept in step with it both ways. Ours is put into the game's at each present when they differ (a load, the shell's
+// setup); a change on the game's Subtitles screen is taken into ours and saved.
+extern bool g_enabled;
+void Present();                       // game thread, each frame (0xA9690)
+void ShellMessage(uint32_t before);   // game thread, after the shell's message handler (0x50070): bit 0 before it ran
+
 // after the game's user data callback ran on the record at args (guest address: type, data, size)
 void Delivered(X86Context& ctx, uint32_t args);
 

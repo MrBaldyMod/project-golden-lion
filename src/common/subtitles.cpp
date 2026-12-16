@@ -16,6 +16,7 @@
 #include "cpu/x86_context.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
+#include "pc_menu.h"
 
 #if MOHF_DEV
 #define DEV_LOG(...) LOGR(__VA_ARGS__)
@@ -24,6 +25,9 @@
 #endif
 
 namespace subtitles {
+
+bool g_enabled = false;
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -241,6 +245,19 @@ void Delivered(X86Context& ctx, uint32_t args) {
         if ((tag != kLsyn && tag != kTbus) || len < 8) return;  // the game stops there too
         chunk += len;
     }
+}
+
+void Present() {
+    uint8_t& options = ::kernel::g_base[kOptions];
+    bool ours = std::atomic_ref<bool>(g_enabled).load();
+    if (bool(options & 1) != ours) options = uint8_t((options & ~1u) | (ours ? 1u : 0u));
+}
+
+void ShellMessage(uint32_t before) {
+    bool after = (::kernel::g_base[kOptions] & 1) != 0;
+    if (after == bool(before & 1)) return;
+    std::atomic_ref<bool>(g_enabled).store(after);  // the game's Subtitles screen changed it
+    pcmenu::SaveSoon();
 }
 
 void LevelStarting() {
