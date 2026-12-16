@@ -1,8 +1,5 @@
 <p align="center">
-<h1 align="center">Project Golden Lion</h1>
-</p>
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/6dbe2f5d-b23e-45ce-a885-c046448c2403" alt="The Golden Lion" width="256">
+  <img src="https://github.com/user-attachments/assets/15a08a7d-592b-48e2-b2a3-72ef08b80e94" alt="Project Logo" width="1000">
 </p>
 <p align="center">
 Unofficial native PC port of Medal of Honor: Frontline for the OG Xbox, using XBERecomp. Work in progress.
@@ -57,7 +54,7 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
 - **Bodies stay** - NPC bodies, friend and enemy, stay where they fell with their guns instead of fading away (a knocked-off helmet still disappears). Off by default. Turn it on in PC Options > Graphics > Bodies; `max_corpses` in `settings.toml` sets how many stay (64 by default), past that the oldest fades out.
 <p align="center">
   <img src="https://github.com/user-attachments/assets/dd31f4e3-d883-45b2-8427-67d7e94887b8" width="48%" alt="Carnage" />
-  <img src="https://github.com/user-attachments/assets/722f4458-d4fc-439c-ac98-6960097bc124" width="48%" alt="Pause menu" />
+  <img src="https://github.com/user-attachments/assets/9c35346d-24a1-4414-8f74-453a8c87b3e0" width="48%" alt="Pause menu" />
 </p>
 
 ### Lighting (experimental)
