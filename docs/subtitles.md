@@ -64,7 +64,18 @@ header + 4. The list, all in 2_1's banks only: `ff9ad621` "Get down! Get down!" 
 group (`d7c710e4`, `36cd8079`, `38a71c0c`). Log: `subtitles: <key> not played at the level's start`.
 
 
-## Movies
+## How they're drawn
+
+`DisplaySubtitle`'s lines become popups of kind 1 in the popup handler `[0x17C298]` (`0x840C0` -> `0x83A80`: 5 kinds,
+4 slots each, count `[0x147FA4]`, `0x4C` bytes a slot from handler `+0`; kind 1 at `+0x130`; slot `+2` x, `+4` y
+(int16 pixels), `+0x12` the y it slides to, `+0x18` empty, `+0x19` the text). The draw `0x842F0` prints a subtitle at
+(`+2`, `+4`) in font handler `+0x5F8`, from x 132 of 640, so lines are left aligned, and draws a dark band over the
+whole width from y `[0x138168]` (322) to `[0x138164]` (448, the bottom) of the 448-line screen, times `[0x2FC0F8]`.
+Nothing else reads those two constants.
+
+The `0x842F0` override (`subtitles::PopupsDrawing`) measures each shown line with the font measure `0x9A820`, sets its
+x to centre it on the screen, and writes the band's two constants to the lines' extent plus 6 pixels.
+
 
 The movies (EA's MPEG-2 `.mpc`, `MPCh` container, `data\Movies\<name>.mpc` with a language suffix that's empty in
 English: `intro`, `title`, `ealogo`, `brief<n>1`, `history<n>`, `making<n>`, `extras<n>`, `credits`, `demo`) have no

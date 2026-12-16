@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -258,6 +259,53 @@ void ShellMessage(uint32_t before) {
     if (after == bool(before & 1)) return;
     std::atomic_ref<bool>(g_enabled).store(after);  // the game's Subtitles screen changed it
     pcmenu::SaveSoon();
+}
+
+// The popup handler ([0x17C298]): 5 kinds of popup, 4 slots each (count [0x147FA4]), 0x4C bytes a slot from +0;
+// subtitles are kind 1 (+0x130). Slot: +2 x, +4 y (int16 pixels), +0x18 empty, +0x19 the text. The subtitle font is
+// handler +0x5F8. The draw (0x842F0) prints a subtitle at (+2, +4) and draws the band from y [0x138168] to
+// [0x138164] (in 448ths of the screen, times [0x2FC0F8]); nothing else reads those two.
+void PopupsDrawing(X86Context& ctx, uint32_t handler) {
+    constexpr uint32_t kSlots = 0x147FA4, kScaleX = 0x2FC0F4, kScaleY = 0x2FC0F8;
+    constexpr uint32_t kBandTop = 0x138168, kBandBottom = 0x138164, kMeasure = 0x9A820;
+    uint8_t* b = ::kernel::g_base;
+    auto f32 = [b](uint32_t a) { float f; std::memcpy(&f, b + a, 4); return f; };
+    if (!handler) return;
+    uint32_t font = R32(handler + 0x5F8);
+    float sx = f32(kScaleX), sy = f32(kScaleY);
+    if (!font || !(sx > 0) || !(sy > 0)) return;
+    uint32_t data = R32(font + 0x24);
+    float top = 1e9f, bottom = -1e9f;
+    uint32_t count = std::min<uint32_t>(R32(kSlots), 4);
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t slot = handler + 0x130 + i * 0x4C;
+        if (b[slot + 0x18] || !b[slot + 0x19] || !data) continue;
+        uint32_t saved = ctx.esp;
+        ctx.esp = (ctx.esp - 0x40) & ~0xFu;
+        uint32_t out = ctx.esp;
+        std::memset(b + out, 0, 16);
+        ctx.esp -= 0x10;
+        ::kernel::CallGuest(ctx, kMeasure, {data, slot + 0x19, out, out + 4, out + 8, out + 12});
+        ctx.esp = saved;
+        float my = f32(out + 4), w = f32(out + 8), h = f32(out + 12);
+        if (!(w > 0 && w < 4000)) continue;
+        if (!(h > 0 && h < 400)) h = 20 * sy;
+        if (!(my > -400 && my < 400)) my = 0;
+        int16_t x = int16_t(std::lround(320.0f * sx - w / 2)), y;
+        std::memcpy(b + slot + 2, &x, 2);
+        std::memcpy(&y, b + slot + 4, 2);
+        top = std::min(top, y + my);
+        bottom = std::max(bottom, y + my + h);
+    }
+    // the band: the game's (322 to 448) until a line is measured, then the lines with a margin
+    float band_top = 322.0f, band_bottom = 448.0f;
+    if (bottom > top) {
+        float pad = 6.0f * sy;
+        band_top = std::max(0.0f, (top - pad) / sy);
+        band_bottom = std::min(448.0f, (bottom + pad) / sy);
+    }
+    std::memcpy(b + kBandTop, &band_top, 4);
+    std::memcpy(b + kBandBottom, &band_bottom, 4);
 }
 
 void LevelStarting() {

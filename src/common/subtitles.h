@@ -26,6 +26,11 @@ void Delivered(X86Context& ctx, uint32_t args);
 void LevelStarting();
 void GameFrame();
 
+// The game's popup messages are about to be drawn (0x842F0, handler = ecx): each subtitle line is centred (the game
+// prints them from a fixed left margin) and the dark band behind them fitted to the lines shown (the game's runs from
+// y 322 to the bottom of its 448-line screen).
+void PopupsDrawing(X86Context& ctx, uint32_t handler);
+
 // a bank sample is about to start (0xBF090: bank handle, sample index): true to refuse it, for voice lines the game
 // plays at a level's start that don't belong there (the list in subtitles.cpp). Any thread.
 bool MutedSample(uint32_t handle, uint32_t index);

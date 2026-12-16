@@ -695,6 +695,15 @@ X86_FUNC(sub_000515C0) {
     __imp__sub_000515C0(ctx, base);
 }
 
+// the popup messages' draw (thiscall on the popup handler [0x17C298]): subtitle lines centred, their band fitted
+X86_EXTERN_FUNC(__imp__sub_000842F0);
+X86_FUNC(sub_000842F0) {
+    uint32_t handler = ctx.ecx;
+    subtitles::PopupsDrawing(ctx, handler);
+    ctx.ecx = handler;
+    __imp__sub_000842F0(ctx, base);
+}
+
 // the shell's message handler (the script's shell built-ins; message 65 sets the Subtitles option, shell +0x218 bit
 // 0, from the game's Subtitles screen): a change there is taken into PC Options' Subtitles (src/common/subtitles.h)
 X86_EXTERN_FUNC(__imp__sub_00050070);
