@@ -67,6 +67,8 @@ New lighting the original game doesn't have, on PC Options > Experimental. All o
 
 ### Sound
 - **Full gunshots** - Your gunshots play to the end. In the original, every shot fired by anyone cuts off gunshots still sounding, so in big fights (D-Day most of all) your own shots cut off early and a mounted machine gun cuts off its own. Set `gunfire_tails = false` in `settings.toml` for the console's behavior.
+- **Subtitles for English dialogue** - With Subtitles on in the game's Options, lines spoken in English (the D-Day landing craft captain, squad mates, medics) get subtitles too. The original only subtitles German speech: the disc has the other lines in Spanish and Italian only. The English text is in `resources\subtitles.toml` and can be edited. Each line shows when its voice clip starts, for the length of the clip.
+- **Cleaner level intro** - At the start of the first level of Operation Market Garden (the paratrooper landing), stray "Let's go" and "Get down! Get down!" shouts no longer cut into the opening dialogue.
 
 ### Performance
 - **No shader stutter** - Shaders are saved to a cache in `shadercache\` beside the exe, so each one is only compiled once. Shaders that first appear in play are compiled in the background instead of stopping the game (PC Options > Graphics > Async shaders).

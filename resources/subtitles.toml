@@ -1,0 +1,399 @@
+# English subtitles for the lines the game has only in Spanish and Italian (docs/subtitles.md).
+# The game's sound banks carry subtitle blocks with five languages (English, Spanish, Italian, French, German);
+# lines spoken in English have an empty English slot, so the game shows nothing for them. The key is a hash of the
+# block's Spanish and Italian text; the comment names the level and bank. Shown when the line's sound starts, for
+# the length of the sound, while Subtitles is on in the game's Options. Edit the text freely; read at launch.
+# "check" marks lines where the translations disagree: listen to them first.
+# Drafts translated from the Italian and Spanish text, to be corrected by ear.
+
+[lines]
+
+# ---- level 1_1 ----
+# 11ScrBnk
+02d8285e = "Answer me! Where is the 101st?"
+# 11ScrBnk
+1a3a6cc3 = "Private John Castro, 451616707."
+# 11ScrBnk
+131f504c = "Fool! Answer me... Now!"
+# 11ScrBnk
+b426adc2 = "Talk, or I give you my word, you will die!"
+# 11ScrBnk
+2b024917 = "That's all you're getting out of me, Kraut!"
+# 11ScrBnk
+5d5204e9 = "Useless."
+# 11ScrBnk
+c241695f = "Stupid American..."
+# 11ScrBnk
+ac1fb928 = "Patterson, use a grenade and take out that nest!"
+# 11ScrBnk
+b692625b = "I can't move! Take the gun!"
+# 11ScrBnk
+387d4c90 = "It's a Panzer!"
+# 11ScrBnk
+9812f512 = "Conway! Private, come here! We need covering fire from that tower. Get up there, they're getting too close."
+
+# ---- level 2_1 ----
+# 21Load1
+eaf84632 = "Hey, Jimbo! Give me a hand?"
+# 21Load1
+671b01d1 = "I can't get loose!"
+# 21Load1
+5f222f01 = "Wait... Wait! Jimmy! Germans!"
+# 21Load1, 21Load10, 21Load3, 21Load7, 21VocBnk
+ff9ad621 = "Get down! Get down!"
+# 21Load1, 21Load10, 21Load4, 21Load7, 21VocBnk
+4544d0d4 = "Fire!"
+# 21Load1, 21Load3, 21Load5, 21Load6, 21Load7, 21Load9
+5ee386ff = "Attack!"
+# 21Load1, 21Load3, 21Load5, 21Load6, 21Load7, 21Load9
+7f87392a = "Let's get 'em!"
+# 21Load1, 21Load6, 21Load9, 21VocBnk
+ea6c7382 = "Over there!"
+# 21Load1, 21Load10, 21Load3, 21Load7, 21VocBnk
+16070bf9 = "Take cover!"
+# 21Load1, 21Load2, 21Load3, 21Load6, 21Load9, 21VocBnk
+56e7a1cd = "Now!"
+# 21Load1, 21Load3, 21Load5, 21Load6, 21Load7, 21Load8, 21Load9
+fbbd4329 = "Go! Go!"
+# 21Load1, 21Load10, 21Load4, 21Load7, 21VocBnk
+a1a14e9a = "Look out!"
+# 21Load1, 21Load4, 21Load6, 21Load9, 21VocBnk
+c58f1176 = "Enemy spotted!"
+# 21Load10, 21Load2, 21Load4, 21Load6, 21Load8
+75c5b19b = "Help me!"
+# 21Load10, 21Load2, 21Load3, 21Load5, 21Load6, 21Load7, 21Load8
+0623f361 = "Watch my back!"
+# 21Load10, 21Load2, 21Load4, 21Load6, 21Load8, 21ScrBnk
+d7c710e4 = "Let's go!"
+# 21Load10, 21Load2, 21Load3, 21Load4, 21Load5, 21Load6, 21Load8, 21Load9, 21VocBnk
+83843d0b = "Germans!"
+# 21Load10, 21Load2, 21Load4, 21Load6, 21Load8, 21Load9
+eba36a29 = "I'm taking fire!"
+# 21Load10, 21Load2, 21Load5, 21Load8
+d5634df0 = "Shoot!"
+# 21Load10, 21Load6, 21Load9
+27b8cf86 = "I need cover!"
+# 21Load10, 21Load7, 21VocBnk
+19d4bcca = "Jimmy! Help!"
+# 21Load10, 21Load2, 21Load4, 21Load7, 21VocBnk
+aa8ec235 = "Cover!"
+# 21Load2, 21Load3, 21Load4, 21Load5, 21Load6, 21Load7, 21Load8, 21Load9
+62bcaa58 = "Open fire!"
+# 21Load2, 21Load4, 21Load5, 21Load6, 21Load8, 21Load9
+b17bf226 = "Get them!"
+# 21Load2, 21Load4, 21Load5, 21Load7, 21Load8, 21Load9
+b99d5acd = "Come on! Come on!"
+# 21Load2, 21Load5, 21Load8
+7dc1c837 = "I'm in trouble!"
+# 21Load3, 21Load5, 21Load9
+3aa4e219 = "Enemy fire!"
+# 21Load3, 21Load8
+f03c2a99 = "Now! Right now!"
+# 21Load3, 21Load7
+29dfbeb0 = "Let's give 'em what they deserve!"
+# 21Load4, 21Load8
+badeca3a = "I need backup!"
+# 21ScrBnk
+50ce0164 = "Is this your first drop, Patterson, or is your aim always as bad as mine?"
+# 21ScrBnk
+1b5ab910 = "We'd better see if anyone else is around here. Then we'll head into town."
+# 21ScrBnk
+bee71800 = "When we reach the town, we'll send someone back for him."
+# 21ScrBnk
+df5f9f1d = "It's pretty clear the Krauts are all over this place."
+# 21ScrBnk
+184ed290 = "I'll cover you until we reach the town."
+# 21ScrBnk
+38a71c0c = "Let's go."
+# 21ScrBnk
+5213b6fe = "Okay, Jimmy. I'm afraid this is where we split up."
+# 21ScrBnk
+f2798510 = "We're meeting a Dutch Resistance contact not far from here."
+# 21ScrBnk
+63b17620 = "You're a good man. You'll do fine."
+# 21ScrBnk
+be27b965 = "American! Hey, don't shoot! Don't shoot! 82nd Airborne. Private First Class Jerry Langteau."
+# 21ScrBnk
+ea5031e6 = "I got separated from my squad in a firefight two miles west of here."
+# 21ScrBnk
+d694f2ce = "Mind if I join you?"
+# 21ScrBnk
+29b522e5 = "Yes, sir!"
+# 21ScrBnk, check
+b328657a = "(Tank destroyed by a bomber) That was beautiful!"
+# 21ScrBnk
+e74f58ca = "Jimmy, it's my job to blow up every tank we come across."
+# 21ScrBnk
+c279503d = "Jimmy, cover me while I blow this tank!"
+# 21ScrBnk
+b05c424e = "Cover me! I'm setting the charges!"
+# 21ScrBnk
+e3f72352 = "Watch my back, Jimmy! I'm going!"
+# 21ScrBnk
+cde1c3cb = "All right, Jimmy. Here I go!"
+# 21ScrBnk
+d9988c2c = "This is the next one, Patterson."
+# 21ScrBnk
+c49ea13e = "This one's mine!"
+# 21ScrBnk
+50b2d051 = "I'm hit! I'm okay for now!"
+# 21ScrBnk
+bca430b1 = "I'm taking too many hits, Jimmy."
+# 21ScrBnk
+fcc36e7c = "I won't make it if they hit me again, Jimmy."
+# 21ScrBnk
+c26bbccd = "They got Gerald."
+# 21ScrBnk
+36cd8079 = "Come on, Jimmy."
+# 21ScrBnk
+e877d8b3 = "We have to hurry!"
+# 21ScrBnk
+ca4d581b = "We have to keep moving."
+# 21ScrBnk
+5ac00256 = "Let's keep moving, Patterson."
+# 21ScrBnk
+cbc079c9 = "That tank's in our way, Jimmy. We need to find another way around."
+# 21ScrBnk
+7fe6317e = "Look out, Jimmy! Mortars!"
+# 21ScrBnk
+a409e07f = "We can't take out that tank from here. Try that rocket launcher on it."
+# 21ScrBnk
+f00b97a4 = "I'm hit! I think I'm okay for now!"
+# 21ScrBnk
+cdb510ae = "I'm getting worse, Jimmy."
+# 21ScrBnk
+3d8586bb = "I don't think I'm gonna make it, Patterson."
+# 21VocBnk
+6c513417 = "Captain!"
+
+# ---- level 2_2 ----
+# 22ScrBnk
+4f1ef7f2 = "I can't go anywhere until you clear the area of Germans."
+# 22ScrBnk
+5f54114a = "I don't want them to see my truck. You know what the Gestapo can do."
+# 22ScrBnk
+79bae7b5 = "Destroy the alarms, or we'll have every German in town on us."
+# 22ScrBnk
+b1ecdc10 = "Take out the alarms!"
+# 22ScrBnk
+6d432147 = "Take out that checkpoint first."
+# 22ScrBnk
+480f2a55 = "They're shooting at us!"
+# 22ScrBnk
+63650dba = "Hurry up! Quickly!"
+# 22ScrBnk
+80bc4dce = "Sabotage these cars so they can't follow us."
+# 22ScrBnk
+b693d044 = "Climb in the back and cover us. We're going to the next checkpoint."
+# 22ScrBnk
+5354ea63 = "You have to unbar the door from the other side."
+# 22ScrBnk
+9a32d1a2 = "Let's move."
+# 22ScrBnk
+941fb774 = "See that laundry truck? Find a uniform so you can get into the pub unnoticed."
+# 22ScrBnk
+ae3d8aae = "Put that uniform on. We're not far from the pub. I'll drop you off here."
+# 22ScrBnk
+3366155f = "That checkpoint's new! Well, let's try and crash through it."
+# 22ScrBnk
+9850e2a8 = "Oh no...!"
+
+# ---- level 2_3 ----
+# 23ScrBnk
+9f975ebf = "Thank heavens!"
+# 23ScrBnk
+27fcad81 = "I thought I was finished!"
+# 23ScrBnk
+67f22c92 = "It's too high!"
+# 23ScrBnk
+4102c72d = "I don't think I can do this..."
+# 23ScrBnk
+28f14a06 = "Wait! No, wait! AHHHHH!"
+# 23ScrBnk
+eb1e11b5 = "Hey! I made it! Come on!"
+# 23ScrBnk
+587b65e8 = "Come on! It's easy!"
+# 23ScrBnk
+7c2f0bed = "Come on, jump!"
+# 23ScrBnk
+3ef4ee92 = "What? I have to go down there?"
+# 23ScrBnk
+e40bcd24 = "Hello, Lieutenant Patterson. I'm glad you made it!"
+# 23ScrBnk
+9c44d754 = "There isn't much time. The prisoners are being moved tonight."
+# 23ScrBnk
+b4a9730b = "Take whatever you need."
+# 23ScrBnk
+c24c04f3 = "Good luck!"
+# 23ScrBnk
+a94fa41f = "Careful. The upper floor is full of Germans."
+# 23ScrBnk
+34e39116 = "Be careful! There are guards everywhere."
+# 23ScrBnk
+66c25e19 = "I think you're clear now."
+
+# ---- level 3_1 ----
+# 31Load1
+8627264c = "Jimmy, we have good reason to believe the Nijmegen bridge has been rigged to blow. Since you have to cross it tonight anyway, why don't you go on ahead and disarm some of those detonators for your new friend, Tarver? What do you say?"
+# 31Load1
+ec2745a4 = "Good. I'll take your silence as a yes! Now go get 'em!"
+# 31ScrBnk
+e60de7fc = "Don't shoot!"
+# 31ScrBnk
+539942fa = "America very good! Apple pie!"
+
+# ---- level 3_3 ----
+# 33ScrBnk
+5d7e1002 = "Well, Lieutenant Patterson, glad to have you here. I'm Master Sergeant Kelso. We have to evacuate this area immediately. Along the way we need to free as many men as we can and get them to the rendezvous point."
+# 33ScrBnk
+e2f5dae9 = "Patterson, take the high road and cover us."
+# 33ScrBnk
+0d9eca3c = "We need you to cover us again, Jimmy."
+# 33ScrBnk
+837e319d = "Cover us!"
+# 33ScrBnk
+5a2aa77c = "Patterson, see if you can climb up and check what's on the other side of this wall."
+# 33ScrBnk
+3b8a61c6 = "We couldn't have done it without you, Jimmy. Thanks, pal!"
+# 33ScrBnk
+dea11ffb = "Listen!"
+# 33ScrBnk
+329f5339 = "Did you hear that?"
+# 33VocBnk, check
+96344389 = "Gun position on the left!"
+# 33VocBnk, check
+36a84afb = "Gun position on the right!"
+# 33VocBnk
+d591140b = "Enemies on the left!"
+# 33VocBnk
+7e3a6b3d = "Enemies on the right!"
+# 33VocBnk
+93607d3b = "NOW!!!"
+# 33VocBnk
+3ec20cba = "Take cover!"
+# 33VocBnk
+501adbb0 = "We're under fire!"
+# 33VocBnk
+fe9febed = "Hang in there, boys!"
+# 33VocBnk
+7428abec = "That bastard almost got me!"
+# 33VocBnk
+9d3607e3 = "Dammit!"
+
+# ---- level 5_1 ----
+# 51ScrBnk
+9415446b = "Welcome, our dear American guest. It seems you have fooled us. But we will find you soon. You had better surrender to our guards. We will discuss your demands like civilized people."
+
+# ---- level 6_1 ----
+# 61Load1
+15dd9005 = "ALL RIGHT, LISTEN UP! WHEN THAT RAMP DROPS, GET OUT! IF YOU GET LOST, FIND ME!"
+# 61Load1
+fabd3bc0 = "STAY WITH ME AND WE'LL MAKE IT! WE'VE GOT TO TAKE THAT BEACH!"
+# 61Load1
+f54537ba = "Thirty seconds!"
+# 61Load1
+bcfef4e5 = "Ten seconds!"
+# 61Load1, check
+ddf41f60 = "Clear the ramp!"
+# 61Load1
+8e25bc33 = "Bandit! Nine o'clock! Get down!"
+# 61Load2
+f8d7a4be = "PATTERSON! OVER HERE! COME HERE!"
+# 61Load2
+b8a3ccc8 = "It's all gone to hell. That artillery attack scattered what was left of our squad. Four of our men are over there. Help them get up the beach to the seawall. I'm going ahead to find the rest!"
+# 61Load2
+275e03db = "This is a nightmare! That artillery attack scattered what was left of our squad. Four of our men are over there. Help them get up the beach to the seawall."
+# 61Load2
+f708ec89 = "Dammit! I'll cover you! Now MOVE!"
+# 61Load3
+2122a748 = "No... No!"
+# 61Load3
+5bfa40a7 = "Hang on! Come on, hang on!"
+# 61Load3
+892c74fd = "You're gonna be okay... Easy now."
+# 61Load3
+1835029b = "I'm here to help you."
+# 61Load3
+4df5b6c2 = "Breathe easy."
+# 61Load3
+35524b19 = "I'm a medic... Easy. Try to relax."
+# 61Load3
+94150974 = "You're gonna be okay."
+# 61Load3
+2b40f94f = "Breathe, dammit! Breathe!"
+# 61Load3
+65e4416c = "Come on, come on, breathe! Okay, stay with me! You're gonna make it! No, no, no... <anguished cries>"
+# 61Load5
+09afd2af = "The Bangalores are over there!"
+# 61Load5
+1c21377a = "Come on, faster!"
+# 61Load5
+fa3fe146 = "Iverson, get over there and grab those Bangalores!"
+# 61Load5
+d0c21ea8 = "Dammit! We've got to get through that wire! Patterson! You're up! Listen!"
+# 61Load5
+68953606 = "Private Jones has enough Bangalores to blow a hole in the wire, but he can't move."
+# 61Load5
+cbb1d8a1 = "Help Jones get to our position! We'll give you covering fire. Wait for my order!"
+# 61Load5, 61Load7
+b172047e = "COVERING FIRE!"
+# 61Load5
+f2c91047 = "GO, GO, GO!"
+# 61Load5
+709579dc = "Nice work, Patterson! All right, Jones! Blow that wire!"
+# 61Load5, check
+df2e86fe = "FIRE IN THE HOLE!"
+# 61Load5
+ce70b9ac = "We're covered! There's cover on the other side! EVERYBODY OVER THE SEAWALL!"
+# 61Load6
+c28fdc57 = "Patterson! I can't get back with all these Bangalores unless you cover me. Follow me and watch my back! Got it?"
+# 61Load6
+5bf7cb6c = "Stay with me, Patterson! Watch out for fire from those bunkers!"
+# 61Load7, 61Load9
+fd5a767b = "PATTERSON! OVER HERE! NOW!"
+# 61Load7
+d1e7cad3 = "We'll never get into that bunker unless we take out the machine guns guarding it. Patterson, if you can cross the minefield and reach that turret, you can use it on those machine guns. We'll cover you."
+# 61Load9
+03ad733a = "You earned your pay today, Patterson! Now let's go!"
+# 61ScrBnk
+c7787632 = "Okay. Okay, okay..."
+# 61ScrBnk
+c38af572 = "Hey! Over here!"
+# 61ScrBnk
+53a204ea = "I'm pinned down by fire from that bunker. If you can give me some covering fire into the bunker's windows, I can make a run for the shoreline. I'm ready when you are!"
+# 61ScrBnk
+ce3f6a50 = "Hey!"
+# 61ScrBnk
+8db8d401 = "We can't stay on this beach, cover me!"
+# 61ScrBnk
+d8e3c91f = "I'm about to move! Cover me!"
+# 61ScrBnk
+27a4b1e8 = "They're trying to bury us here. Shoot at that bunker!"
+# 61ScrBnk
+135fe394 = "Covering fire!"
+# 61ScrBnk
+95ae6112 = "Cover me."
+# 61ScrBnk
+cc83f056 = "Cover me!"
+# 61ScrBnk
+28b4b61a = "We've got to move! Cover me!"
+# 61ScrBnk, check
+0edbaf49 = "Give me some covering fire and I'll get out of here!"
+# 61ScrBnk
+96f8f882 = "We've got to clear that bunker or we're dead!"
+# 61ScrBnk
+dc12e782 = "Help me! Shoot that bunker!"
+# 61ScrBnk
+ffd17de4 = "We need a medic over here!"
+# 61ScrBnk
+4e4d3b72 = "Patterson's hit! Medic!"
+# 61ScrBnk
+07cbc592 = "The medic's coming, Patterson. Hang on..."
+
+# ---- level 6_2 ----
+# 62ScrBnk
+65a9d105 = "Listen, Patterson! We've got to find a way to signal our cruisers to start firing. Get on top of this bunker and I'll do the same on the other one. MOVE!"
+# 62ScrBnk
+5cdacd9f = "All clear! Outstanding work, Patterson! This mission was tough and you've proven your worth. The division is moving on to Vierville, but you've got a special mission to carry out. Good luck, Patterson."
+# 62ScrBnk
+0e8bc1fb = "PATTERSON! HEY! PATTERSON!"

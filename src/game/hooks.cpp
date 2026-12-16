@@ -18,6 +18,7 @@
 #include "common/movies.h"
 #include "common/pc_menu.h"
 #include "common/quick_save.h"
+#include "common/subtitles.h"
 #include "xdk/hle.h"
 #if MOHF_DEV
 #include "dev/dev.h"  // the scene check (src/dev/scene_check.cpp)
@@ -79,6 +80,35 @@ X86_FUNC(sub_0007F780) {
     __imp__sub_0007F780(ctx, base);
 }
 
+// the screen fade's colour (thiscall on 0x2FC0C0): the call from 0xA90F5 is the last step of a level's setup, just
+// before the level loop's first gameplay frame (0xA9103); the start of a level for subtitles.cpp
+X86_EXTERN_FUNC(__imp__sub_000A9730);
+X86_FUNC(sub_000A9730) {
+    if (::kernel::R32(ctx.esp) == 0xA90FA) subtitles::LevelStarting();
+    __imp__sub_000A9730(ctx, base);
+}
+
+// the sound library plays a bank sample (cdecl: bank handle, sample index, parameters; from the AEMS player
+// component and the game): a few voice lines are refused at a level's start (subtitles.cpp), as a missing bank is
+X86_EXTERN_FUNC(__imp__sub_000BF090);
+X86_FUNC(sub_000BF090) {
+    if (subtitles::MutedSample(::kernel::R32(ctx.esp + 4), ::kernel::R32(ctx.esp + 8)))
+        return ::kernel::Return(ctx, 0xFFFFFFF8u, 0);
+    __imp__sub_000BF090(ctx, base);
+}
+
+// the sound library's user data callback (_userdata_client; cdecl, one argument: type, data, size): a starting
+// sample's subtitle block. The game shows the line for its language; lines spoken in English have no English text,
+// so those get ours (src/common/subtitles.cpp, docs/subtitles.md)
+X86_EXTERN_FUNC(__imp__sub_0007FCB0);
+X86_FUNC(sub_0007FCB0) {
+    uint32_t args = ::kernel::R32(ctx.esp + 4);
+    __imp__sub_0007FCB0(ctx, base);
+    uint32_t eax = ctx.eax;
+    subtitles::Delivered(ctx, args);
+    ctx.eax = eax;
+}
+
 // Frame pacing (docs/PLAN.md, M9; docs/frame_rate.md). Each present (0xA9690) cleared a flag and spun until the
 // game's vertical blank callback (0xA9590, from 0x9A890) set it, then swapped; the frame clock (0xA96C0) then counted
 // the blanks since its last call. The runtime raises guest blanks from its own 60 Hz thread and paces presents
@@ -128,6 +158,7 @@ X86_EXTERN_FUNC(__imp__sub_000A8230);
 X86_FUNC(sub_000A8230) {
     quicksave::Frame(ctx, reinterpret_cast<const void*>(&sub_000A8230));
     framerate::GameFrame(base);
+    subtitles::GameFrame();
 #if MOHF_DEV
     dev::SceneCheck("the frame's start");
 #endif

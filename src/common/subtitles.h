@@ -1,0 +1,26 @@
+#pragma once
+#include <cstdint>
+
+struct X86Context;
+
+// English subtitles for the lines spoken in English (docs/subtitles.md). Each voice sample in the game's sound banks
+// may carry a subtitle block (LUMS) in five languages; the English slot is empty for lines spoken in English, so the
+// game's sound user data callback (0x7FCB0) shows nothing for them. After that callback, a block whose slot for the
+// game's language is empty gets its English line from resources\subtitles.toml (keyed by a hash of the block's
+// Spanish and Italian text) and is shown through the game's own DisplaySubtitle for the length of its sample, while
+// Subtitles is on in the game's Options.
+namespace subtitles {
+
+// after the game's user data callback ran on the record at args (guest address: type, data, size)
+void Delivered(X86Context& ctx, uint32_t args);
+
+// A level's setup is done (the fade call from 0xA90F5, just before the level loop) / a gameplay frame ran (0xA8230):
+// the level's start lasts until 3 s after its first frame.
+void LevelStarting();
+void GameFrame();
+
+// a bank sample is about to start (0xBF090: bank handle, sample index): true to refuse it, for voice lines the game
+// plays at a level's start that don't belong there (the list in subtitles.cpp). Any thread.
+bool MutedSample(uint32_t handle, uint32_t index);
+
+}  // namespace subtitles
