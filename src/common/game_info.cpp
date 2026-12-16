@@ -7,6 +7,7 @@
 #include "fps_display.h"
 #include "gunfire.h"
 #include "lighting.h"
+#include "peek.h"
 #include "smaa.h"
 #include "widescreen.h"
 #include "kbm.h"
@@ -87,6 +88,7 @@ const app::GameInfo app::kGame = {
                 {"subtitles", &subtitles::g_enabled, nullptr},
                 {"movie_subtitles", &moviesubs::g_enabled, nullptr},
                 {"gunfire_tails", &gunfire::g_tails, nullptr},
+                {"peek_time", nullptr, &peek::g_time_ms},
                 {"auto_load", &autoload::g_enabled, nullptr}},
     .load = kbm::Load,                    // [controls] and [mouse] from the settings file's toml::table
     .save = kbm::Save,                    // writes them back into it

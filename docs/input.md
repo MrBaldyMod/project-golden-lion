@@ -334,6 +334,26 @@ Fix (`src/common/floor_check.cpp`, `[[hook]]` at `0x64014`): on a miss, lines 4 
 real hole), the game's guard stops the player as before. `MOHF_FLOOR_CHECK=0` turns it off; the dev build logs each
 miss (`floor check:` lines, the first 200).
 
+## Peeking
+
+While aiming, the move stick's forward axis (action 7, keys W/S) peeks: crouched, forward raises the eye toward
+standing height; standing (when the player can crouch, `+0x4E7` bit 4), back lowers it toward crouching. Aiming
+sideways is a slow sidestep (`0x5DA60`), not a lean.
+
+The player controller (`0x61B70`) sets the eye height's speed `+0x3F0` each frame, unless a crouch or stand is under
+way (`+0x4E5` bit 1; `0x5DA20` sets the full speed for those):
+- crouched (`+0x4E5` bit 0): `0x5DBE0(peek)`; standing: `0x5DC30(peek)`. Peek is the axis × 1/128 (0 when not
+  aiming). Target = crouched height (0, or 0.7 when `[0x1B9635]`) + peek × (1.1 − it) (`0x5DBE0`), or 1.1 − peek ×
+  (1.1 − crouched) (`0x5DC30`). Both store `(target − height +0x3E4) / 0.1 × 0.0417`, 42% of the way.
+- `0x623A0`–`0x62414`: that step held to ± the stand-crouch range / 15 (`[0x1B8DC0]`, `[0x1B8DC8]` with the 0.7
+  height; set at start-up by `0xDB530`/`0xDB550`), then divided by the delta. The height gains speed × delta
+  (`0x5F43F`), so it moves 42% of the way a *frame*: done in about 0.1 s at 60 FPS, quicker above.
+
+`peek_time` (settings.toml, ms, default 150; 0 = the game's own): `src/common/peek.cpp` hooks `0x623A0` (target from
+the step, an eased step toward it: a critically damped spring in ticks, at most the full range in twice the time) and
+`0x6240B` (the eased step in place of the game's, after its limit and before the division). The spring starts from rest
+when the height moved by other means (crouch, stand, collision, quick load).
+
 ## Plan: mouse look and movement done properly
 
 Medal of Honor: Rising Sun was built on this engine, and its PC port's approach suits it:

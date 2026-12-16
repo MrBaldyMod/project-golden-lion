@@ -70,6 +70,15 @@ call = "MohfAirControlBefore"
 at = 0x62F82  # ... after it, before its length limit: the step scaled by the frame's ticks
 call = "MohfAirControl"
 
+# by hand, docs/input.md "Peeking": the eye height eased toward a peek's target (src/common/peek.cpp)
+[[hook]]
+at = 0x623A0  # player controller: the frame's eye height step set (0x5DBE0/0x5DC30), before its limit
+call = "MohfPeekBefore"
+
+[[hook]]
+at = 0x6240B  # ... after the limit, before the division by the delta: the eased step in its place
+call = "MohfPeek"
+
 # by hand, docs/corpses.md: bodies that stay (src/common/corpses.cpp), drawn after the scene's nodes
 [[hook]]
 at = 0x72BF9  # scene draw: its nodes drawn, the world's shadows next; the draw context at esp + 0x10
