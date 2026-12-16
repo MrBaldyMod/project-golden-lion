@@ -122,15 +122,15 @@ std::string GuestString(uint32_t va, uint32_t limit) {
     return std::string(s, strnlen(s, limit));
 }
 
-// The sample header goes on after its user data item: items of a tag byte, a length byte (0xFF: a big-endian
-// dword follows) and a big-endian value; 0xFC padding, 0xFD/0xFE without a length, 0xFF the end (0xC6480). The
-// sample's rate is tag 0x84 (24000 when absent, as 0xC3840 starts it), its length in samples tag 0x85.
-float SampleSeconds(uint32_t p) {
-    uint32_t rate = 24000, samples = 0;
+// Sample header items (0xC6480): a tag byte, a length byte (0xFF: a big-endian dword follows) and the value; 0xFC
+// padding, 0xFD/0xFE without a length, 0xFF the end. Calls item(tag, value address, length) for each until it
+// returns true or the items end.
+template <typename F>
+void ForItems(uint32_t p, F item) {
     for (int n = 0; n < 64; n++) {
         uint8_t tag = ::kernel::g_base[p];
         if (tag == 0xFC || tag == 0xFD) { p++; continue; }
-        if (tag == 0xFE || tag == 0xFF) break;
+        if (tag == 0xFE || tag == 0xFF) return;
         uint32_t len = ::kernel::g_base[p + 1];
         p += 2;
         if (len == 0xFF) {
@@ -138,13 +138,22 @@ float SampleSeconds(uint32_t p) {
             for (int i = 0; i < 4; i++) len = (len << 8) | ::kernel::g_base[p + i];
             p += 4;
         }
-        if (len > 0x10000) break;
-        uint32_t value = 0;
-        for (uint32_t i = 0; i < len && i < 4; i++) value = (value << 8) | ::kernel::g_base[p + i];
-        if (tag == 0x84) rate = value;
-        if (tag == 0x85) samples = value;
+        if (len > 0x10000 || item(tag, p, len)) return;
         p += len;
     }
+}
+
+// The sample header goes on after its user data item: its rate is tag 0x84 (24000 when absent, as 0xC3840 starts
+// it), its length in samples tag 0x85 (big-endian values)
+float SampleSeconds(uint32_t p) {
+    uint32_t rate = 24000, samples = 0;
+    ForItems(p, [&](uint8_t tag, uint32_t at, uint32_t len) {
+        uint32_t value = 0;
+        for (uint32_t i = 0; i < len && i < 4; i++) value = (value << 8) | ::kernel::g_base[at + i];
+        if (tag == 0x84) rate = value;
+        if (tag == 0x85) samples = value;
+        return false;
+    });
     if (rate < 4000 || rate > 96000 || !samples) return 0;
     float s = float(samples) / float(rate);
     return s > 0.2f && s < 120.f ? s : 0;
@@ -179,7 +188,7 @@ constexpr uint32_t kMutedAtStart[] = {
 };
 constexpr int64_t kStartMs = 3000;  // after the level's first gameplay frame
 
-std::atomic<int> g_start_state{0};     // 0 none, 1 level loading (from the decal reset), 2 playing
+std::atomic<int> g_start_state{0};     // 0 none, 1 level set up (LevelStarting), 2 playing
 std::atomic<int64_t> g_start_until{0}; // steady clock ms
 
 int64_t NowMs() {
@@ -189,35 +198,24 @@ int64_t NowMs() {
 
 // the subtitle key of a sample header's LUMS block (0 none): items from header + 4 (0xC44E0), user data tag 0x14
 uint32_t HeaderKey(uint32_t header) {
-    uint32_t p = header + 4;
-    for (int n = 0; n < 64; n++) {
-        uint8_t tag = ::kernel::g_base[p];
-        if (tag == 0xFC || tag == 0xFD) { p++; continue; }
-        if (tag == 0xFE || tag == 0xFF) return 0;
-        uint32_t len = ::kernel::g_base[p + 1];
-        p += 2;
-        if (len == 0xFF) {
-            len = 0;
-            for (int i = 0; i < 4; i++) len = (len << 8) | ::kernel::g_base[p + i];
-            p += 4;
-        }
-        if (len > 0x10000) return 0;
-        if (tag == 0x14) {
-            for (uint32_t chunk = p; chunk + 8 <= p + len;) {
-                uint32_t t = R32(chunk), l = R32(chunk + 4);
-                if (t == kLums) return R32(chunk + 8) > kItalian && R32(chunk + 8) <= 8 ? KeyOf(chunk) : 0;
-                if ((t != kLsyn && t != kTbus) || l < 8) break;
-                chunk += l;
+    uint32_t key = 0;
+    ForItems(header + 4, [&](uint8_t tag, uint32_t at, uint32_t len) {
+        if (tag != 0x14) return false;
+        for (uint32_t chunk = at; chunk + 8 <= at + len;) {
+            uint32_t t = R32(chunk), l = R32(chunk + 4);
+            if (t == kLums) {  // the first LUMS block decides
+                if (R32(chunk + 8) > kItalian && R32(chunk + 8) <= 8) key = KeyOf(chunk);
+                return true;
             }
+            if ((t != kLsyn && t != kTbus) || l < 8) break;
+            chunk += l;
         }
-        p += len;
-    }
-    return 0;
+        return false;
+    });
+    return key;
 }
 
-
 }  // namespace
-
 
 void Delivered(X86Context& ctx, uint32_t args) {
     uint32_t type = R32(args), data = R32(args + 4), size = R32(args + 8);

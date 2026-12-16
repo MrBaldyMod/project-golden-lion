@@ -1146,7 +1146,7 @@ void DecalsInit(X86Context& ctx) {
 bool Ours(uint32_t bin) { return std::find(g_bins.begin(), g_bins.end(), bin) != g_bins.end(); }
 
 bool Hidden(uint32_t bin) {
-    if (Enabled() || std::find(g_bins.begin(), g_bins.end(), bin) == g_bins.end()) return false;
+    if (Enabled() || !Ours(bin)) return false;
     if (::kernel::R32(bin + kHead)) DecalsReset();  // off: the splats go, as at a level's start
     return true;
 }

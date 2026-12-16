@@ -98,7 +98,7 @@ ones never do, with Subtitles on in Options. Xbox path (names from the decomp's 
   `+0x218` bit 0, the Options toggle: shell messages 60 get, 65 set, `0x50637`/`0x5064F`).
 - `DisplaySubtitle` `0x852D0` queues lines (list at `0x2EAB38`); `UpdateSubtitles` `0x85220` (from the gameplay
   frame) shows them through `0x840C0` (popup handler `[0x17C298]`, `0x83A80`).
-- Revised 2026-12-16 (from the code, to be confirmed in play): blocks for lines spoken in English reach `0x7FCB0` as
+- Revised 2026-12-16 (from the code, confirmed in play): blocks for lines spoken in English reach `0x7FCB0` as
   type 1 when their sample starts (the header parser `0xC3840` queues every user data item). They show nothing because
   their English slot is empty: the disc has those lines in Spanish and Italian only. English lines are added from our
   own table, see docs/subtitles.md.
