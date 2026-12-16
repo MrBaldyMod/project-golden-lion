@@ -229,6 +229,13 @@ uint32_t NextSlot(X86Context& ctx, uint32_t manager) {
     return d;
 }
 
+void Setup(X86Context& ctx) {
+    // thiscall on the node in the game (unused); its two stack arguments are overwritten and handed to SetTransform
+    // (stdcall, two), which it jumps to
+    constexpr uint32_t kNodeSetup = 0x45300;
+    ::kernel::CallGuest(ctx, kNodeSetup, {0, 0});
+}
+
 bool DrawBin(X86Context& ctx, uint32_t bin, uint32_t arg) {
     LogTable();
     if (Unbatched()) return false;

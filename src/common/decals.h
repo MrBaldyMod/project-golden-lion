@@ -15,6 +15,11 @@ namespace decals {
 // then all its decals in one quad list. False when MOHF_DECALS_UNBATCHED=1 asks for the game's own loop.
 bool DrawBin(X86Context& ctx, uint32_t bin, uint32_t arg);
 
+// the states the manager's own node sets for all its bins (0x45300: vertex format 0x142, world transform identity).
+// The scene walk runs it only while the manager holds a game decal (its +0x10), so a bin of ours drawn with no bullet
+// hole in the level took the last draw's vertex shader and was lost (blood splats missing until the first bullet hole).
+void Setup(X86Context& ctx);
+
 constexpr uint32_t kDefaultMax = 512, kMinMax = 128, kMaxMax = 16384;  // the game's own limit is 512
 extern uint32_t g_max;  // max_decals in settings.toml (PC Options > Display), taken at each level start
 

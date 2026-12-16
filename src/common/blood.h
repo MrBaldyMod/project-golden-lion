@@ -43,6 +43,8 @@ void DecalsInit(X86Context& ctx);
 void DecalsReset();
 // a bin's draw: true for one of ours while blood is off (not drawn; its splats are cleared)
 bool Hidden(uint32_t bin);
+// one of our splat bins
+bool Ours(uint32_t bin);
 
 // The head shot blood cloud (blood_cloud.cpp): instanced particle systems built from a copy of one of the level's
 // particle records (the game's blood puff by default) with these changes. The scales multiply the record's values.

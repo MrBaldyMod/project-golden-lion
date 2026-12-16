@@ -42,6 +42,11 @@ empties every bin and zeroes the count, so a changed limit takes effect there: t
   bin) inserts a bin before the first one with a higher priority. `0x71A90` draws a list: `0x71960` walks the root
   bins (list `+0x18` the first, bin `+8` the next) and `0x71920` draws each bin (its `+0x10` "has anything", then its
   `+0xC` Link) and then its children (`+0xC` the first child, `+8` the next).
+- The manager's own node draw (`0x45300`) sets the bins' shared states: `SetVertexShader(0x142)` and an identity
+  world transform. The walk runs it only while its `+0x10` says the manager holds a game decal, but walks the
+  children either way. Blood bins drawn in a level with no bullet hole yet used the previous draw's vertex shader
+  (`B0471BD1` in an F3 capture, `0x142` once a hole was made) and the splats didn't show. The `0x45260` override now
+  calls `0x45300` before each blood bin.
 - The decal manager's bin is manager `+0x24` (`0x19A40C`), priority 5, in the list at `[0x1A7AC0]`
   (registered at `0x454ED`). Its children start at manager `+0x30`.
 - Bin classes set their priority in their constructors (the base sets 2, then the class its own). GameCube values
