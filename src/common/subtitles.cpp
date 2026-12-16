@@ -162,9 +162,9 @@ uint32_t KeyOf(uint32_t chunk, std::string* italian = nullptr) {
     return Fnv1a(it, Fnv1a(es + '\0'));
 }
 
-// Voice lines the game plays at a level's start that don't belong there (refused for the first seconds of a level).
-// At 2_1's start, as the player lands, the level script plays a random "Let's go" line for a soldier (its sound
-// group call, 0x21960) and sends AEMS event 15, which plays "Get down! Get down!"; both cut into the opening
+// Voice lines the game plays at a level's start that don't belong there (refused for the first seconds of a level). At
+// the start of Rough Landing (2_1), as the player lands, the level script plays a random "Let's go" line for a soldier
+// (its sound group call, 0x21960) and sends AEMS event 15, which plays "Get down! Get down!"; both cut into the opening
 // dialogue. All of these are in 2_1's banks only.
 constexpr uint32_t kMutedAtStart[] = {
     0xFF9AD621,  // "Get down! Get down!" (21Load banks)

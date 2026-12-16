@@ -45,10 +45,10 @@ on the disc, but only in Spanish and Italian.
 
 ## Lines muted at a level's start
 
-At the start of 2_1 the level script sends AEMS event 15 (through `0x29F47`) together with the opening dialogue.
-"Let's go" comes first: a random line from a group, played for the soldier by the script's sound call `0x21960` ->
-`0x80860` (event 7). Event 15 then starts "Get down! Get down!" from the `21Load` chatter banks, which cuts into the
-intro. It plays with Subtitles off and at any frame rate, so it isn't caused by this feature.
+At the start of Rough Landing (`DATA/2/2_1`) the level script sends AEMS event 15 (through `0x29F47`) together with
+the opening dialogue. "Let's go" comes first: a random line from a group, played for the soldier by the script's sound
+call `0x21960` -> `0x80860` (event 7). Event 15 then starts "Get down! Get down!" from the `21Load` chatter banks,
+which cuts into the intro. It plays with Subtitles off and at any frame rate, so it isn't caused by this feature.
 
 Voice samples start on the sound library's own thread, from the AEMS module update (`0xBCED8` -> player component
 `0xC1BA6` -> bank sample player `0xBF090` -> `0xC44E0`), not from the code that sent the event.
