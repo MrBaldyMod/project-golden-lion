@@ -34,7 +34,7 @@ b692625b = "I can't move! Take the gun!"
 
 # ---- level 2_1 (Rough Landing) ----
 # 21Load1
-eaf84632 = "Hey, Jimbo! Give me a hand?"
+eaf84632 = "Hey, Jimbo! Wanna give me a hand?"
 # 21Load1
 671b01d1 = "I can't get loose!"
 # 21Load1
@@ -60,7 +60,7 @@ a1a14e9a = "Look out!"
 # 21Load1, 21Load4, 21Load6, 21Load9, 21VocBnk
 c58f1176 = "Enemy spotted!"
 # 21Load10, 21Load2, 21Load4, 21Load6, 21Load8
-75c5b19b = "Help me!"
+75c5b19b = "Help me out!"
 # 21Load10, 21Load2, 21Load3, 21Load5, 21Load6, 21Load7, 21Load8
 0623f361 = "Watch my back!"
 # 21Load10, 21Load2, 21Load4, 21Load6, 21Load8, 21ScrBnk
@@ -106,17 +106,17 @@ df5f9f1d = "It's pretty clear the Krauts are all over this place."
 # 21ScrBnk
 38a71c0c = "Let's go."
 # 21ScrBnk
-5213b6fe = "Okay, Jimmy. I'm afraid this is where we split up."
+5213b6fe = "Okay, Jimmy. Unfortunately this is where we part ways."
 # 21ScrBnk
-f2798510 = "We're meeting a Dutch Resistance contact not far from here."
+f2798510 = "We got an invitation to hold up with a Dutch Resistance contact not too far from here."
 # 21ScrBnk
 63b17620 = "You're a good man. You'll do fine."
 # 21ScrBnk
-be27b965 = "American! Hey, don't shoot! Don't shoot! 82nd Airborne. Private First Class Jerry Langteau."
+be27b965 = "U.S.! Hey, don't shoot! Don't shoot! 82nd Airborne. Private First Class Jerry Langteau."
 # 21ScrBnk
-ea5031e6 = "I got separated from my squad in a firefight two miles west of here."
+ea5031e6 = "I got separated from my squad during a skirmish two miles west of here."
 # 21ScrBnk
-d694f2ce = "Mind if I join you?"
+d694f2ce = "Mind if I tag along?"
 # 21ScrBnk
 29b522e5 = "Yes, sir!"
 # 21ScrBnk, check
@@ -128,15 +128,15 @@ c279503d = "Jimmy, cover me while I blow this tank!"
 # 21ScrBnk
 b05c424e = "Cover me! I'm setting the charges!"
 # 21ScrBnk
-e3f72352 = "Watch my back, Jimmy! I'm going!"
+e3f72352 = "Watch my back, Jimmy! I'm going in!"
 # 21ScrBnk
 cde1c3cb = "All right, Jimmy. Here I go!"
 # 21ScrBnk
-d9988c2c = "This is the next one, Patterson."
+d9988c2c = "This one's next, Patterson."
 # 21ScrBnk
 c49ea13e = "This one's mine!"
 # 21ScrBnk
-50b2d051 = "I'm hit! I'm okay for now!"
+50b2d051 = "I'm hit, but I'm okay for now!"
 # 21ScrBnk
 bca430b1 = "I'm taking too many hits, Jimmy."
 # 21ScrBnk
@@ -146,15 +146,15 @@ c26bbccd = "They got Gerald."
 # 21ScrBnk
 36cd8079 = "Come on, Jimmy."
 # 21ScrBnk
-e877d8b3 = "We have to hurry!"
+e877d8b3 = "Hustle up, now!"
 # 21ScrBnk
-ca4d581b = "We have to keep moving."
+ca4d581b = "We gotta keep moving!"
 # 21ScrBnk
-5ac00256 = "Let's keep moving, Patterson."
+5ac00256 = "Let's get moving, Patterson."
 # 21ScrBnk
-cbc079c9 = "That tank's in our way, Jimmy. We need to find another way around."
+cbc079c9 = "That tank's in our way, Jimmy. We better find another way around."
 # 21ScrBnk
-7fe6317e = "Look out, Jimmy! Mortars!"
+7fe6317e = "Heads up, Jimmy! Mortars!"
 # 21ScrBnk
 a409e07f = "We can't take out that tank from here. Try that rocket launcher on it."
 # 21ScrBnk
@@ -328,27 +328,27 @@ f708ec89 = "Dammit! I'll cover you! Now MOVE!"
 # 61Load5
 1c21377a = "Come on, faster!"
 # 61Load5
-fa3fe146 = "Iverson, get over there and grab those Bangalores!"
+fa3fe146 = "Iverson, get out there and grab those Bangalores!"
 # 61Load5
-d0c21ea8 = "Dammit! We've got to get through that wire! Patterson! You're up! Listen!"
+d0c21ea8 = "Dammit! We've got to get that wire cleared! Patterson! You're up! Get over here!"
 # 61Load5
-68953606 = "Private Jones has enough Bangalores to blow a hole in the wire, but he can't move."
+68953606 = "Private Jones has enough Bangalores to clear a hole in the wire, but he's pinned behind that Belgian Gate behind the line."
 # 61Load5
-cbb1d8a1 = "Help Jones get to our position! We'll give you covering fire. Wait for my order!"
+cbb1d8a1 = "Help Jones back to our position! We'll give you cover fire. Wait for my order!"
 # 61Load5, 61Load7
 b172047e = "COVERING FIRE!"
 # 61Load5
 f2c91047 = "GO, GO, GO!"
 # 61Load5
-709579dc = "Nice work, Patterson! All right, Jones! Blow that wire!"
+709579dc = "Good work, Patterson! All right, Jones! Let's blow this fence!"
 # 61Load5, check
 df2e86fe = "FIRE IN THE HOLE!"
 # 61Load5
-ce70b9ac = "We're covered! There's cover on the other side! EVERYBODY OVER THE SEAWALL!"
+ce70b9ac = "We've got cover! There's cover on the other side! EVERYBODY OVER THE SEAWALL!"
 # 61Load6
-c28fdc57 = "Patterson! I can't get back with all these Bangalores unless you cover me. Follow me and watch my back! Got it?"
+c28fdc57 = "Patterson! I won't make it back with this load of Bangalores unless you give me cover. Stay behind me, and keep shooting! Ready?"
 # 61Load6
-5bf7cb6c = "Stay with me, Patterson! Watch out for fire from those bunkers!"
+5bf7cb6c = "Stay with me, Patterson! And watch for fire from those bunkers!"
 # 61Load7, 61Load9
 fd5a767b = "PATTERSON! OVER HERE! NOW!"
 # 61Load7
@@ -360,7 +360,7 @@ c7787632 = "Okay. Okay, okay..."
 # 61ScrBnk
 c38af572 = "Hey! Over here!"
 # 61ScrBnk
-53a204ea = "I'm pinned down by fire from that bunker. If you can give me some covering fire into the bunker's windows, I can make a run for the shoreline. I'm ready when you are!"
+53a204ea = "I'm pinned down by fire from that bunker. If you can give me some covering fire into the bunker windows, I can make a run for the shingle. Ready when you are!"
 # 61ScrBnk
 ce3f6a50 = "Hey!"
 # 61ScrBnk
@@ -368,7 +368,7 @@ ce3f6a50 = "Hey!"
 # 61ScrBnk
 d8e3c91f = "I'm about to move! Cover me!"
 # 61ScrBnk
-27a4b1e8 = "They're trying to bury us here. Shoot at that bunker!"
+27a4b1e8 = "They're gonna bury us out here. Aim for the bunker!"
 # 61ScrBnk
 135fe394 = "Covering fire!"
 # 61ScrBnk
@@ -377,8 +377,8 @@ d8e3c91f = "I'm about to move! Cover me!"
 cc83f056 = "Cover me!"
 # 61ScrBnk
 28b4b61a = "We've got to move! Cover me!"
-# 61ScrBnk, check
-0edbaf49 = "Give me some covering fire and I'll get out of here!"
+# 61ScrBnk
+0edbaf49 = "Give me some cover or get the hell out of here!"
 # 61ScrBnk
 96f8f882 = "We've got to clear that bunker or we're dead!"
 # 61ScrBnk
