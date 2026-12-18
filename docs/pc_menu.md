@@ -84,7 +84,8 @@ whole screen).
 | | Fixed FOV in scenes (switch, default on; cutscenes and mounted guns show 70: [input.md](input.md) "Field of view") | `fixed_fov` |
 | | Mounted guns only (switch, default off; under Fixed FOV in scenes) | `fixed_fov_guns_only` |
 | | FPS counter (switch; frames a second and frame time, `src/common/fps_display.cpp`) | `show_fps` |
-| | Metrics location (Top left, Top right; under FPS counter) | `fps_top_right` |
+| | Level stats (switch; health and the share of the level's enemies killed in play, `src/common/level_stats.cpp`, docs/level_stats.md) | `level_stats` |
+| | Metrics location (Top left, Top right; under Level stats, for the FPS counter and level stats) | `fps_top_right` |
 | | Skip intros (On/Off; read at boot, so from the next launch) | `skip_intros` |
 | Display | Display mode | `display_mode` |
 | | Vertical sync (switch) | `vsync` |

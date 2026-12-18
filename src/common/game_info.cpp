@@ -6,6 +6,7 @@
 #include "fov.h"
 #include "fps_display.h"
 #include "gunfire.h"
+#include "level_stats.h"
 #include "lighting.h"
 #include "peek.h"
 #include "smaa.h"
@@ -36,11 +37,12 @@ void Pad(int port, input::Pad& pad) {
 #endif
     kbm::Pad(port, pad);
 }
-// ImGui drawing each frame: movie subtitles, the FPS counter, the PC options entry and page, the dev overlay (dev build only), the menu pointer, then
+// ImGui drawing each frame: movie subtitles, the FPS counter and level stats, the PC options entry and page, the dev overlay (dev build only), the menu pointer, then
 // the quick save message
 void Ui(double fps) {
     moviesubs::Ui();
     fpsdisplay::Ui(fps);
+    levelstats::Ui(fpsdisplay::End());
     pcmenu::Ui();
 #if MOHF_DEV
     dev::Ui(fps);
@@ -67,6 +69,7 @@ const app::GameInfo app::kGame = {
                 {"fixed_fov_guns_only", &fov::g_fixed_guns_only, nullptr},
                 {"show_fps", &fpsdisplay::g_enabled, nullptr},
                 {"fps_top_right", &fpsdisplay::g_top_right, nullptr},
+                {"level_stats", &levelstats::g_enabled, nullptr},
                 {"widescreen", &widescreen::g_enabled, nullptr},
                 {"hud_edges", &widescreen::g_hud_edges, nullptr},
                 {"max_decals", nullptr, &decals::g_max},

@@ -44,6 +44,7 @@
 #include "movies.h"
 #include "widescreen.h"
 #include "kbm.h"
+#include "level_stats.h"
 #include "lighting.h"
 #include "smaa.h"
 #include "kernel/kernel.h"
@@ -322,6 +323,7 @@ void SaveAll() {
         {"", "vsync", s.vsync ? "true" : "false"},
         {"", "show_fps", fpsdisplay::g_enabled ? "true" : "false"},
         {"", "fps_top_right", fpsdisplay::g_top_right ? "true" : "false"},
+        {"", "level_stats", levelstats::g_enabled ? "true" : "false"},
         {"", "tv_safe_area", g_tv_safe_area ? "true" : "false"},
         {"", "fov", std::to_string(fov::Degrees())},
         {"", "fixed_fov", fov::g_fixed ? "true" : "false"},
@@ -527,9 +529,15 @@ std::vector<Row> Rows(int cat) {
             rows.push_back(Toggle("FPS counter",
                                   "Shows the frames a second and the time each frame takes, in a corner of the screen.",
                                   &fpsdisplay::g_enabled));
-            rows.push_back(Child(Pair("Metrics location", "The corner the FPS counter shows in.",
+            rows.push_back(Toggle("Level stats",
+                                  "Shows your health and the share of the level's enemies killed while playing. A "
+                                  "level gives a gold star for 95% of its enemies killed and 75% health or more at "
+                                  "the end; each turns green when met. Enemies that arrive later (alarms, "
+                                  "reinforcements) don't raise the level's count, and killing them counts.",
+                                  &levelstats::g_enabled));
+            rows.push_back(Child(Pair("Metrics location", "The corner the FPS counter and level stats show in.",
                                       &fpsdisplay::g_top_right, "Top left", "Top right"),
-                                 [] { return Flag(fpsdisplay::g_enabled); }));
+                                 [] { return Flag(fpsdisplay::g_enabled) || Flag(levelstats::g_enabled); }));
             rows.push_back(Toggle("Skip intros",
                                   "Goes straight to the main menu at launch, without the EA logo, title and intro "
                                   "movies. Takes effect at the next launch.",

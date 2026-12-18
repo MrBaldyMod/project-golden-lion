@@ -5,6 +5,7 @@
 
 #include <imgui.h>
 
+#include "level_stats.h"
 #include "pc_menu.h"
 
 namespace fpsdisplay {
@@ -13,12 +14,12 @@ bool g_enabled = false;
 bool g_top_right = false;
 
 namespace {
-float g_bottom = 0;
+float g_end = 0;  // where the box ends, in either corner; 0 when it is not there
 }
 
 // drawn on ImGui's background list: over the game's picture, under the PC options page and the dev overlay
 void Ui(double fps) {
-    g_bottom = 0;
+    g_end = 0;
     if (!g_enabled) return;
     ImVec2 d = ImGui::GetIO().DisplaySize;
     if (d.x <= 0 || d.y <= 0) return;
@@ -37,9 +38,11 @@ void Ui(double fps) {
     ImU32 color = fps >= 55 ? IM_COL32(150, 230, 120, 255) : fps >= 30 ? IM_COL32(240, 210, 100, 255)
                                                                        : IM_COL32(240, 110, 90, 255);
     dl->AddText(font, size, {a.x + pad, a.y + pad}, color, text);
-    if (!g_top_right) g_bottom = b.y;
+    g_end = b.y;
 }
 
-float Bottom() { return g_bottom; }
+float End() { return g_end; }
+
+float Bottom() { return g_top_right ? 0 : std::max(g_end, levelstats::Bottom()); }
 
 }  // namespace fpsdisplay

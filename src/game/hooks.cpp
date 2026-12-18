@@ -13,6 +13,7 @@
 #include "common/frame_rate.h"
 #include "common/widescreen.h"
 #include "common/kbm.h"
+#include "common/level_stats.h"
 #include "common/lighting.h"
 #include "common/menu_mouse.h"
 #include "common/movie_subtitles.h"
@@ -172,6 +173,7 @@ X86_FUNC(sub_000A8230) {
     blood::Frame(ctx);    // the scripts have taken this frame's hits: fatal head shots get the blood cloud
     lighting::GameFrame(ctx);  // the game's lights as this frame left them, for our lighting pass
     corpses::Frame(ctx);  // bodies past the limit fade out
+    levelstats::Frame();  // health and kills for the level stats display
 #if MOHF_DEV
     dev::SceneCheck("the bodies' frame");
 #endif

@@ -46,6 +46,7 @@ The `WINEDLLOVERRIDES` line makes Proton use the shader compiler that comes with
 - **Anti-aliasing** - SMAA smooths jagged edges on the world and your weapon in play (PC Options > Graphics, off by default). SMAA + TAA also calms the shimmer of thin edges while moving, with adjustable sharpening. The HUD and menus stay sharp.
 - **Texture filtering** - Anisotropic filtering (2x to 16x) keeps floors, roads and fences sharp at shallow angles (PC Options > Graphics, off by default).
 - **FPS counter** - Shows frame rate and frame time in the top left or top right corner. Turn it on in PC Options > General.
+- **Level stats** - Shows your health and the share of the level's enemies killed while playing, to aim for a gold star (95% of the enemies and 75% health at the end). Turn it on in PC Options > General.
 
 ### Graphics
 - **More bullet holes** - Keep up to 4096 bullet holes before the oldest disappear (512 is the game's default) in PC Options > Graphics > Bullet holes, or up to 16384 with `max_decals` in `settings.toml`. They are drawn in one batch, so a wall full of holes costs little.

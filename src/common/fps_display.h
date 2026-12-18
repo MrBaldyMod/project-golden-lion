@@ -5,9 +5,10 @@
 namespace fpsdisplay {
 
 extern bool g_enabled;    // show_fps in settings.toml
-extern bool g_top_right;  // fps_top_right in settings.toml: the top right corner, else the top left
+extern bool g_top_right;  // fps_top_right in settings.toml: the top right corner, else the top left (the level stats too)
 
 void Ui(double fps);  // each frame, with the renderer's frames a second (counted over half a second)
-float Bottom();       // where the box ends in the top left corner, 0 when it is not there
+float End();          // where the box ends, in either corner; 0 when it is not there (the level stats go below)
+float Bottom();       // where the boxes (this and the level stats) end in the top left corner, 0 when none is there
 
 }  // namespace fpsdisplay

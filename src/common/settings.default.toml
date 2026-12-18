@@ -11,7 +11,8 @@ gamma = 1.0                    # 0.5 to 2.0: above 1 brightens the darks and mid
 fps_cap = 60                   # in play: 30, 60, 90, 120, 144, 165 or 240; 0 unlocked; menus stay at 60 at most
 vsync = true
 show_fps = false               # an FPS counter (frames a second and frame time) in a corner of the screen
-fps_top_right = false          # the FPS counter in the top right corner; false: top left
+fps_top_right = false          # the FPS counter and level stats in the top right corner; false: top left
+level_stats = false            # health and the share of the level's enemies killed, in play (95% kills + 75% health = gold star)
 anisotropic_filtering = 0      # 0 as the game asks, else 2, 4, 8 or 16 (PC Options > Graphics > Texture filtering)
 smaa = false                   # anti-aliasing (SMAA) on the world and the weapon in play; the HUD and menus stay sharp
 taa = false                    # with smaa: TAA too, each frame blended with the last ones (less shimmer while moving)
