@@ -535,9 +535,13 @@ std::vector<Row> Rows(int cat) {
                                   "the end; each turns green when met. Enemies that arrive later (alarms, "
                                   "reinforcements) don't raise the level's count, and killing them counts.",
                                   &levelstats::g_enabled));
-            rows.push_back(Child(Pair("Metrics location", "The corner the FPS counter and level stats show in.",
-                                      &fpsdisplay::g_top_right, "Top left", "Top right"),
-                                 [] { return Flag(fpsdisplay::g_enabled) || Flag(levelstats::g_enabled); }));
+            {
+                // for both rows above, so not indented under either; dimmed while both are off
+                Row r = Pair("Metrics location", "The corner the FPS counter and level stats show in.",
+                             &fpsdisplay::g_top_right, "Top left", "Top right");
+                r.active = [] { return Flag(fpsdisplay::g_enabled) || Flag(levelstats::g_enabled); };
+                rows.push_back(std::move(r));
+            }
             rows.push_back(Toggle("Skip intros",
                                   "Goes straight to the main menu at launch, without the EA logo, title and intro "
                                   "movies. Takes effect at the next launch.",
